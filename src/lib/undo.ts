@@ -1,6 +1,6 @@
 // F13 activity log + Undo. The log is append-only: undo writes a NEW `undo` row that restores the
 // entity's `before` snapshot; rows are never updated or deleted. A sent message can't be undone.
-import type { Db, Query } from "./orders";
+import { held, moveStock, type Db, type Query } from "./orders";
 
 export type Activity = {
   shopId: string;
@@ -46,6 +46,7 @@ export async function undo(db: Db, activityId: number): Promise<number> {
 
     const id = row.entity_id;
     const current = await orderSnapshot(tx, id);
+    const holds = await held(tx, id);
     if (row.before === null) {
       // undoing order_created: the order is cancelled (kept, never deleted)
       await tx.query(`update orders set status = 'cancelled' where id = $1`, [id]);
@@ -61,6 +62,7 @@ export async function undo(db: Db, activityId: number): Promise<number> {
         select $1, item_id, qty, unit_price from jsonb_populate_recordset(null::order_lines, $2::jsonb)`,
         [id, JSON.stringify(row.before.lines ?? [])]);
     }
+    await moveStock(tx, id, holds); // stock_qty is what's left, so it follows the restored lines/status
     // the unique index on `undoes` also refuses a concurrent second undo of the same row
     return logActivity(tx, { shopId: row.shop_id, actor: "seller", kind: "undo", entity: "orders", entityId: id,
       before: current, after: await orderSnapshot(tx, id), undoes: activityId });
