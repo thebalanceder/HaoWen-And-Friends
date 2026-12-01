@@ -1,8 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AiResult, NormalizedMessage, ProcessResult } from "@/lib/schemas";
-import { processMessage } from "@/lib/process";
+import { AiResult, NormalizedMessage } from "@/lib/schemas";
 
 const dir = join(__dirname, "../fixtures/ilmu");
 const fixtures = readdirSync(dir)
@@ -10,8 +9,8 @@ const fixtures = readdirSync(dir)
   .map((f) => ({ name: f, ...JSON.parse(readFileSync(join(dir, f), "utf8")) }));
 
 describe("ILMU fixtures", () => {
-  it("has the 3 recorded fixtures", () => {
-    expect(fixtures.map((f) => f.name).sort()).toEqual(["change.json", "new-order.json", "question.json"]);
+  it("has the P00 recorded fixtures", () => {
+    expect(fixtures.map((f) => f.name)).toEqual(expect.arrayContaining(["change.json", "new-order.json", "question.json"]));
   });
 
   it.each(fixtures)("$name parses as NormalizedMessage + AiResult", (f) => {
@@ -22,18 +21,5 @@ describe("ILMU fixtures", () => {
   it("rejects an AI result with an unknown label", () => {
     const bad = { ...fixtures[0].ai, label: "spam" };
     expect(AiResult.safeParse(bad).success).toBe(false);
-  });
-});
-
-describe("processMessage stub", () => {
-  it.each([
-    ["new-order.json", "order"],
-    ["change.json", "change"],
-    ["question.json", "question"],
-  ])("%s returns a valid result labelled %s", async (name, label) => {
-    const f = fixtures.find((x) => x.name === name)!;
-    const res = ProcessResult.parse(await processMessage("shop-1", f.message));
-    expect(res.status).toBe("processed");
-    expect(res.ai?.label).toBe(label);
   });
 });

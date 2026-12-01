@@ -1,0 +1,182 @@
+// Deterministic order rules (plain TS, not prompt judgement): create / change / cancel, the
+// change-target rule, needs-a-look routing and stock reservation. Prices always come from the DB.
+import type { AiResult, NormalizedMessage } from "./schemas";
+
+/** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
+export type Query = { query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
+export type Db = Query & { transaction<T>(fn: (tx: Query) => Promise<T>): Promise<T> };
+
+export type Item = { id: string; name: string; aliases: string[]; stock_qty: number | null };
+export type OpenOrder = { id: string; day: string | null; lines: { item_id: string; qty: number }[] };
+export type Outcome = {
+  status: "processed" | "needs_review";
+  order_id: string | null;
+  reason: string | null;
+  candidate_order_ids: string[];
+  items?: string[]; // the unknown or short-of-stock item names behind `reason`
+};
+
+const LIVE = `status in ('open', 'over_capacity')`; // orders that still hold stock and can be changed
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+/** Calendar day in Malaysia time (UTC+8, no DST). */
+const myDay = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 10);
+
+/** Match a name as the customer wrote it to a menu item by name or alias (case/space-insensitive). Never fuzzy. */
+export function matchItem(items: Item[], name: string): Item | undefined {
+  const n = norm(name);
+  return items.find((i) => norm(i.name) === n || i.aliases.some((a) => norm(a) === n));
+}
+
+/** Change-target rule: one open order -> it; several -> the only one matching the item and/or day; else candidates. */
+export function pickTarget(
+  orders: OpenOrder[], hint: { itemId: string | null; day: string | null },
+): { id: string } | { candidates: string[] } {
+  if (orders.length === 1) return { id: orders[0].id };
+  const hit = orders.filter(
+    (o) => (!hint.itemId || o.lines.some((l) => l.item_id === hint.itemId)) && (!hint.day || o.day === hint.day),
+  );
+  if (hit.length === 1 && (hint.itemId || hint.day)) return { id: hit[0].id };
+  return { candidates: (hit.length ? hit : orders).map((o) => o.id) };
+}
+
+export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
+  return (await q.query<Item>(`select id, name, aliases, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
+}
+
+export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
+  return (await q.query<OpenOrder>(`
+    select o.id, to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as day,
+           coalesce((select json_agg(json_build_object('item_id', l.item_id, 'qty', l.qty)) from order_lines l where l.order_id = o.id), '[]') as lines
+    from orders o where o.shop_id = $1 and o.customer_id = $2 and o.${LIVE} order by o.created_at`,
+    [shopId, customerId])).rows;
+}
+
+/** Resolve (or create) the customer and store the incoming message as `new`. */
+export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessage) {
+  const ref = m.sender ?? "unknown"; // shortcut: sender-less messages share one customer; adapters should always set sender
+  const c = await q.query<{ id: string }>(`
+    insert into customers (shop_id, display_name, channel, channel_ref) values ($1, $2, $3, $2)
+    on conflict (shop_id, channel, channel_ref) do update set display_name = customers.display_name returning id`,
+    [shopId, ref, m.channel]);
+  const customerId = c.rows[0].id;
+  const msg = await q.query<{ id: string }>(`
+    insert into messages (shop_id, customer_id, direction, channel, text, image_path, sent_at)
+    values ($1, $2, 'in', $3, $4, $5, $6) returning id`,
+    [shopId, customerId, m.channel, m.text ?? null, m.image ?? null, m.sent_at]);
+  return { customerId, messageId: msg.rows[0].id };
+}
+
+/** Record the result on the message; a processed message with a draft gets an outgoing `draft` reply (sent only on the seller's tap). */
+export async function finishMessage(
+  q: Query, messageId: string, status: string, ai: AiResult | null, json: Record<string, unknown>,
+) {
+  await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::jsonb where id = $1`,
+    [messageId, status, ai?.label ?? null, ai ? "ai" : null, JSON.stringify(json)]);
+  if (status === "processed" && ai?.draft)
+    await q.query(`
+      insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
+      select shop_id, customer_id, 'out', channel, $2, now(), 'draft', id from messages where id = $1`, [messageId, ai.draft]);
+}
+
+const SNAPSHOT = `(select to_jsonb(o) || jsonb_build_object('lines',
+  coalesce((select jsonb_agg(to_jsonb(l) order by l.item_id) from order_lines l where l.order_id = o.id), '[]'))
+  from orders o where o.id = $3)`;
+const snapshot = async (q: Query, orderId: string) =>
+  (await q.query<{ s: unknown }>(`select ${SNAPSHOT.replaceAll("$3", "$1")} as s`, [orderId])).rows[0].s;
+const log = (q: Query, shopId: string, kind: string, orderId: string, before: unknown) =>
+  q.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
+           values ($1, 'ai', $2, 'orders', $3, $4::jsonb, ${SNAPSHOT})`,
+    [shopId, kind, orderId, before === null ? null : JSON.stringify(before)]);
+
+/** Names of stock-tracked items whose wanted qty plus what other live orders reserve exceeds stock_qty. */
+async function shortOfStock(q: Query, items: Item[], want: Map<string, number>, exceptOrder: string | null) {
+  const tracked = items.filter((i) => i.stock_qty !== null && want.has(i.id));
+  if (!tracked.length) return [];
+  // shortcut: no row lock, so two simultaneous orders can oversell the last unit; add `for update` on items if that shows up
+  const { rows } = await q.query<{ item_id: string; n: number }>(`
+    select l.item_id, sum(l.qty)::int as n from order_lines l join orders o on o.id = l.order_id
+    where o.${LIVE} and l.item_id = any($1::uuid[]) and o.id is distinct from $2::uuid group by l.item_id`,
+    [tracked.map((i) => i.id), exceptOrder]);
+  const reserved = new Map(rows.map((r) => [r.item_id, r.n]));
+  return tracked.filter((i) => want.get(i.id)! + (reserved.get(i.id) ?? 0) > i.stock_qty!).map((i) => i.name);
+}
+
+/** Apply a validated AI result to the customer's orders. Run inside one transaction. */
+export async function applyAi(q: Query, shopId: string, customerId: string, messageId: string, ai: AiResult): Promise<Outcome> {
+  const done = (order_id: string | null): Outcome => ({ status: "processed", order_id, reason: null, candidate_order_ids: [] });
+  const review = (reason: string, extra: Partial<Outcome> = {}): Outcome =>
+    ({ status: "needs_review", order_id: null, reason, candidate_order_ids: [], ...extra });
+
+  if (ai.confidence < 0.7) return review("low_confidence");
+  if (ai.label !== "order" && ai.label !== "change" && ai.label !== "cancel") return done(null);
+
+  const items = await loadItems(q, shopId);
+  const unknown = ai.lines.map((l) => l.item).filter((n) => !matchItem(items, n));
+  if (unknown.length) return review("unknown_item", { items: unknown });
+  const lines = ai.lines.map((l) => ({ item: matchItem(items, l.item)!, qty: l.qty }));
+
+  if (ai.label === "order") {
+    if (!lines.length) return review("no_items");
+    const want = new Map<string, number>();
+    for (const l of lines) want.set(l.item.id, (want.get(l.item.id) ?? 0) + l.qty);
+    const short = await shortOfStock(q, items, want, null);
+    if (short.length) return review("not_enough_stock", { items: short });
+    const o = await q.query<{ id: string }>(`
+      insert into orders (shop_id, customer_id, pickup_at, payment_method, source_message_id)
+      values ($1, $2, $3, $4, $5) returning id`, [shopId, customerId, ai.pickup, ai.payment_method, messageId]);
+    const id = o.rows[0].id;
+    for (const [itemId, qty] of want)
+      await q.query(`insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2`,
+        [id, itemId, qty]);
+    await log(q, shopId, "order_created", id, null);
+    // no pickup: the order exists (kept out of the plan by dayPlan) but the seller must ask for a date
+    return ai.pickup ? done(id) : review("no_pickup", { order_id: id });
+  }
+
+  // change / cancel: find the target order deterministically
+  const hintName = ai.change?.target.item ?? ai.lines[0]?.item ?? null;
+  const hintItem = hintName ? matchItem(items, hintName) : undefined;
+  if (hintName && !hintItem) return review("unknown_item", { items: [hintName] });
+  const hintPickup = ai.change?.target.pickup ?? null;
+  const orders = await openOrders(q, shopId, customerId);
+  const t = pickTarget(orders, { itemId: hintItem?.id ?? null, day: hintPickup && myDay(hintPickup) });
+  if (!("id" in t)) return review(t.candidates.length ? "ambiguous_order" : "no_open_order", { candidate_order_ids: t.candidates });
+  const target = orders.find((o) => o.id === t.id)!;
+  const before = await snapshot(q, t.id);
+  const ask = (reason: string) => review(reason, { candidate_order_ids: [t.id] });
+
+  if (ai.label === "cancel") {
+    await q.query(`update orders set status = 'cancelled' where id = $1`, [t.id]); // releases its reserved stock
+    await log(q, shopId, "order_cancelled", t.id, before);
+    return done(t.id);
+  }
+
+  const op = ai.change?.op;
+  if (op === "set_qty" || op === "add_item") {
+    if (!lines.length) return ask("no_items");
+    const want = new Map(target.lines.map((l) => [l.item_id, l.qty]));
+    for (const l of lines) want.set(l.item.id, (op === "add_item" ? (want.get(l.item.id) ?? 0) : 0) + l.qty);
+    const short = await shortOfStock(q, items, new Map(lines.map((l) => [l.item.id, want.get(l.item.id)!])), t.id);
+    if (short.length) return review("not_enough_stock", { items: short, candidate_order_ids: [t.id] });
+    for (const l of lines) // existing lines keep the price agreed at order time; new lines take today's price
+      await q.query(`
+        insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2
+        on conflict (order_id, item_id) do update set qty = excluded.qty`, [t.id, l.item.id, want.get(l.item.id)]);
+  } else if (op === "remove_item") {
+    const drop = new Set(lines.length ? lines.map((l) => l.item.id) : hintItem ? [hintItem.id] : []);
+    if (!drop.size) return ask("no_items");
+    if (target.lines.every((l) => drop.has(l.item_id))) return ask("would_empty_order");
+    await q.query(`delete from order_lines where order_id = $1 and item_id = any($2::uuid[])`, [t.id, [...drop]]);
+  } else if (op === "set_pickup") {
+    if (!ai.pickup) return ask("no_pickup");
+    await q.query(`update orders set pickup_at = $2 where id = $1`, [t.id, ai.pickup]);
+  } else if (op === "set_payment") {
+    if (!ai.payment_method) return ask("no_payment_method");
+    await q.query(`update orders set payment_method = $2 where id = $1`, [t.id, ai.payment_method]);
+  } else {
+    return ask("unclear_change");
+  }
+  await q.query(`update orders set changed = true where id = $1`, [t.id]);
+  await log(q, shopId, "order_changed", t.id, before);
+  return done(t.id);
+}

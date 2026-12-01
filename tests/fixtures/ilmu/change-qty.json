@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Aina", "text": "kak seri muka tu tukar jadi 4 kotak ye", "sent_at": "2026-12-01T21:10:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "change",
+    "lines": [{ "item": "seri muka", "qty": 4 }],
+    "pickup": null,
+    "payment_method": null,
+    "change": { "op": "set_qty", "target": { "item": "seri muka", "pickup": null } },
+    "confidence": 0.9,
+    "draft": "Baik Aina, seri muka ditukar jadi 4 kotak ya."
+  }
+}

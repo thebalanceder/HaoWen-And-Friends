@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Aina", "text": "kak satu lagi, lapis 1 kotak utk sabtu 10pg", "sent_at": "2026-12-01T21:00:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "order",
+    "lines": [{ "item": "lapis", "qty": 1 }],
+    "pickup": "2026-12-05T10:00:00+08:00",
+    "payment_method": "cod",
+    "change": null,
+    "confidence": 0.92,
+    "draft": "Baik Aina, kuih lapis 1 kotak untuk Sabtu 10 pagi."
+  }
+}

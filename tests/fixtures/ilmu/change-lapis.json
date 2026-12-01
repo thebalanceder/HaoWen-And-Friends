@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Aina", "text": "eh lapis yg sabtu tu jadikan 2 la kak", "sent_at": "2026-12-01T21:20:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "change",
+    "lines": [{ "item": "lapis", "qty": 2 }],
+    "pickup": null,
+    "payment_method": null,
+    "change": { "op": "set_qty", "target": { "item": "lapis", "pickup": "2026-12-05T10:00:00+08:00" } },
+    "confidence": 0.9,
+    "draft": "Ok Aina, lapis Sabtu jadi 2 kotak."
+  }
+}

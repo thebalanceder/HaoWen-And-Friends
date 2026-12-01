@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Ben", "text": "sorry kak, cancel order sy ye, tak jadi", "sent_at": "2026-12-01T21:30:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "cancel",
+    "lines": [],
+    "pickup": null,
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.95,
+    "draft": "Takpe Ben, order dibatalkan ya."
+  }
+}

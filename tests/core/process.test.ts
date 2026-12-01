@@ -1,0 +1,159 @@
+// Seam test for processMessage: real Postgres (PGlite + schema.sql + seed.sql), ILMU replaced by
+// recorded responses in tests/fixtures/ilmu (callJson mocked). Never asserts prompt text.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AiInvalid, AiPaused, callJson } from "@/lib/ilmu";
+import { processMessage } from "@/lib/process";
+import { ProcessResult } from "@/lib/schemas";
+
+vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
+
+const KUIH = "a0000000-0000-4000-8000-000000000001";
+const AYU = "a0000000-0000-4000-8000-000000000051";
+const AINA_ORDER = "f0000000-0000-4000-8000-000000000002";
+const BEN_ORDER = "f0000000-0000-4000-8000-000000000004";
+
+const SUPABASE_STUB = `
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+`;
+
+const fx = (name: string) => JSON.parse(readFileSync(join(__dirname, "../fixtures/ilmu", name), "utf8"));
+
+let db: PGlite;
+
+/** Process a recorded fixture: the mocked ILMU call returns its `ai`. */
+async function run(shopId: string, name: string) {
+  const f = fx(name);
+  vi.mocked(callJson).mockResolvedValueOnce(f.ai);
+  return ProcessResult.parse(await processMessage(shopId, f.message, db));
+}
+const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0];
+const lines = async (orderId: string) =>
+  (await db.query<{ name: string; qty: number; unit_price: string }>(
+    `select i.name, l.qty, l.unit_price from order_lines l join items i on i.id = l.item_id where l.order_id = $1 order by i.name`,
+    [orderId],
+  )).rows.map((r) => [r.name, r.qty, Number(r.unit_price)]);
+const left = async (itemName: string) =>
+  Number((await one<{ n: number }>(`
+    select i.stock_qty - coalesce(sum(l.qty) filter (where o.status = 'open'), 0) as n
+    from items i left join order_lines l on l.item_id = i.id left join orders o on o.id = l.order_id
+    where i.name = $1 group by i.id`, [itemName]))!.n);
+
+beforeEach(async () => {
+  db = new PGlite();
+  await db.exec(SUPABASE_STUB);
+  await db.exec(readFileSync("supabase/schema.sql", "utf8"));
+  await db.exec(readFileSync("supabase/seed.sql", "utf8"));
+}, 60_000);
+afterEach(async () => {
+  vi.mocked(callJson).mockReset();
+  await db?.close();
+});
+
+describe("processMessage", () => {
+  it("new order: creates an open order with DB prices and stores the message + draft", async () => {
+    const res = await run(KUIH, "new-order.json");
+    expect(res).toMatchObject({ status: "processed", review_reason: null, candidate_order_ids: [] });
+    expect(res.order_id).not.toBe(AINA_ORDER);
+    expect(await lines(res.order_id!)).toEqual([["Karipap", 1, 8], ["Seri muka", 2, 12]]);
+    const o = await one<any>(`select status, payment_method, source_message_id, pickup_at from orders where id = $1`, [res.order_id]);
+    expect(o).toMatchObject({ status: "open", payment_method: "cod", source_message_id: res.message_id });
+    expect(new Date(o.pickup_at).toISOString()).toBe("2026-12-02T01:00:00.000Z");
+    const m = await one<any>(`select status, label, direction from messages where id = $1`, [res.message_id]);
+    expect(m).toEqual({ status: "processed", label: "order", direction: "in" });
+    const draft = await one<any>(`select status, direction, text from messages where reply_to = $1`, [res.message_id]);
+    expect(draft).toMatchObject({ status: "draft", direction: "out" });
+    expect(await one(`select kind from activity_log where entity_id = $1`, [res.order_id])).toEqual({ kind: "order_created" });
+  });
+
+  it("change, 1 open order: changes that order, keeps its price, marks it changed", async () => {
+    const res = await run(KUIH, "change-qty.json"); // Aina has one open order: seri muka x2
+    expect(res).toMatchObject({ status: "processed", order_id: AINA_ORDER });
+    expect(await lines(AINA_ORDER)).toEqual([["Seri muka", 4, 12]]);
+    expect(await one(`select changed from orders where id = $1`, [AINA_ORDER])).toEqual({ changed: true });
+    const log = await one<any>(`select kind, before, after from activity_log where entity_id = $1`, [AINA_ORDER]);
+    expect(log.kind).toBe("order_changed");
+    expect([log.before.lines[0].qty, log.after.lines[0].qty]).toEqual([2, 4]);
+  });
+
+  it("change, 2 open orders: matched by item and day", async () => {
+    const lapis = (await run(KUIH, "new-order-lapis.json")).order_id!; // Aina: seri muka (seed) + lapis Saturday
+    const res = await run(KUIH, "change-lapis.json");
+    expect(res).toMatchObject({ status: "processed", order_id: lapis });
+    expect(await lines(lapis)).toEqual([["Kuih lapis", 2, 10]]);
+    expect(await lines(AINA_ORDER)).toEqual([["Seri muka", 2, 12]]);
+  });
+
+  it("change, ambiguous: needs a look with both candidate orders, nothing changed", async () => {
+    const second = (await run(KUIH, "new-order.json")).order_id!; // Aina now has 2 orders with seri muka
+    const res = await run(KUIH, "change-qty.json");
+    expect(res).toMatchObject({ status: "needs_review", order_id: null, review_reason: "ambiguous_order" });
+    expect(res.candidate_order_ids.sort()).toEqual([AINA_ORDER, second].sort());
+    expect(await lines(AINA_ORDER)).toEqual([["Seri muka", 2, 12]]);
+    const m = await one<any>(`select status, ai_json from messages where id = $1`, [res.message_id]);
+    expect(m.status).toBe("needs_review");
+    expect(m.ai_json.candidate_order_ids.sort()).toEqual(res.candidate_order_ids);
+  });
+
+  it("cancel: cancels the customer's open order", async () => {
+    const res = await run(KUIH, "cancel.json");
+    expect(res).toMatchObject({ status: "processed", order_id: BEN_ORDER });
+    expect(await one(`select status from orders where id = $1`, [BEN_ORDER])).toEqual({ status: "cancelled" });
+    expect(await one(`select kind from activity_log where entity_id = $1`, [BEN_ORDER])).toEqual({ kind: "order_cancelled" });
+  });
+
+  it("unknown item: needs a look, no order created, nothing invented", async () => {
+    const before = await one(`select count(*)::int as n from orders`);
+    const res = await run(KUIH, "unknown-item.json");
+    expect(res).toMatchObject({ status: "needs_review", order_id: null, review_reason: "unknown_item" });
+    expect(await one(`select count(*)::int as n from orders`)).toEqual(before);
+    expect((await one<any>(`select ai_json from messages where id = $1`, [res.message_id])).ai_json.items).toEqual(["onde-onde"]);
+  });
+
+  it("no pickup: order is kept but goes to needs a look, and no draft is queued", async () => {
+    const res = await run(KUIH, "no-pickup.json");
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "no_pickup" });
+    expect(await one(`select pickup_at, status from orders where id = $1`, [res.order_id])).toEqual({ pickup_at: null, status: "open" });
+    expect(await one(`select count(*)::int as n from messages where reply_to = $1`, [res.message_id])).toEqual({ n: 0 });
+  });
+
+  it("low confidence: needs a look, nothing written", async () => {
+    vi.mocked(callJson).mockResolvedValueOnce({ ...fx("new-order.json").ai, confidence: 0.4 });
+    const res = await processMessage(KUIH, fx("new-order.json").message, db);
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "low_confidence", order_id: null });
+  });
+
+  it("429: message is kept as ai_paused, no order", async () => {
+    vi.mocked(callJson).mockRejectedValueOnce(new AiPaused("rate_limit"));
+    const res = await processMessage(KUIH, fx("new-order.json").message, db);
+    expect(res).toMatchObject({ status: "ai_paused", ai: null, order_id: null, review_reason: "rate_limit" });
+    expect(await one(`select status, text from messages where id = $1`, [res.message_id]))
+      .toEqual({ status: "ai_paused", text: fx("new-order.json").message.text });
+  });
+
+  it("invalid AI JSON: needs a look", async () => {
+    vi.mocked(callJson).mockRejectedValueOnce(new AiInvalid("not json"));
+    const res = await processMessage(KUIH, fx("new-order.json").message, db);
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "invalid_ai_output", ai: null });
+  });
+
+  it("stock: reserves on create, refuses to oversell, releases on cancel", async () => {
+    expect(await left("Kemeja putih (L)")).toBe(3);
+    const first = await run(AYU, "stock-order.json"); // Hana takes 2
+    expect(first.status).toBe("processed");
+    expect(await left("Kemeja putih (L)")).toBe(1);
+
+    const again = await run(AYU, "stock-order.json"); // 2 more, only 1 left
+    expect(again).toMatchObject({ status: "needs_review", review_reason: "not_enough_stock", order_id: null });
+    expect(await left("Kemeja putih (L)")).toBe(1);
+
+    vi.mocked(callJson).mockResolvedValueOnce(fx("cancel.json").ai);
+    const cancel = await processMessage(AYU, { ...fx("cancel.json").message, sender: "Hana" }, db);
+    expect(cancel).toMatchObject({ status: "processed", order_id: first.order_id });
+    expect(await left("Kemeja putih (L)")).toBe(3);
+  });
+});

@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Chloe", "text": "kak nak lapis 3 kotak", "sent_at": "2026-12-01T16:05:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "order",
+    "lines": [{ "item": "lapis", "qty": 3 }],
+    "pickup": null,
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.88,
+    "draft": "Baik Chloe, lapis 3 kotak. Nak ambil bila ya?"
+  }
+}
