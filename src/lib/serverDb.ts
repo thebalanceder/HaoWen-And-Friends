@@ -24,5 +24,6 @@ export function serverDb(): Db {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set (.env.local)");
   // prepare: false — Supabase's transaction pooler (port 6543) can't keep prepared statements
-  return (client = pgDb(postgres(url, { prepare: false })));
+  // max: 1, idle_timeout: 20 — each serverless instance holds one short-lived connection so the pooler isn't exhausted
+  return (client = pgDb(postgres(url, { prepare: false, max: 1, idle_timeout: 20 })));
 }
