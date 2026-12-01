@@ -13,7 +13,7 @@ Full spec: [../spec/SPEC.md](../spec/SPEC.md). Rules: [../../AGENTS.md](../../AG
   Done-check: parser tests pass on both formats; re-import adds 0; longer file adds only new ones.
 - **P06a Paste splitter.** **Taken by B1 (#15).** `splitPaste(text)` → lines with sender if present (`[1/12, 9:01 pm] Aina: ...`), else no sender (UI asks "From who?").
   Done-check: tests for WhatsApp-copied blocks, plain lines, and mixed.
-- **P10 Screenshot import.** Flash reads only left-side bubbles + timestamps (right side = context). Unclear bubbles → needs a look. Uses B1's `callJson`.
+- **P10 Screenshot import.** **Taken by B1 (#16).** Flash reads only left-side bubbles + timestamps (right side = context). Unclear bubbles → needs a look. Uses B1's `callJson`.
   Done-check: 3 realistic screenshots give the expected messages; no seller reply becomes an order.
 - **P14 Payment slips.** Read slip, match order, flag `mismatch` (wrong amount) or `duplicate` (image hash). Results only `matched | mismatch | duplicate | unmatched`; never "fake".
   Done-check: seeded right, wrong and duplicate slips → matched, mismatch, duplicate.
