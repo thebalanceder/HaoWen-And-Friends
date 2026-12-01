@@ -146,5 +146,113 @@ create unique index on activity_log (undoes);  -- a row can be undone once
 create index on payments (shop_id, image_hash); -- duplicate slip lookup
 revoke update, delete on activity_log from anon, authenticated;
 
-create view real_messages as                  -- simulated messages never count
+create view real_messages with (security_invoker = true) as  -- simulated messages never count; RLS of the caller applies
   select * from messages where channel <> 'simulator';
+
+-- ── RLS (P03): a user sees and writes only rows of shops they own ──────────────
+-- Demo templates (owner_user_id null) are visible to nobody but the service role.
+create function is_shop_owner(sid uuid) returns boolean
+  language sql stable security definer set search_path = public as
+  $$ select exists (select 1 from shops where id = sid and owner_user_id = auth.uid()) $$;
+
+alter table shops          enable row level security;
+alter table items          enable row level security;
+alter table ingredients    enable row level security;
+alter table recipe_lines   enable row level security;
+alter table customers      enable row level security;
+alter table messages       enable row level security;
+alter table orders         enable row level security;
+alter table order_lines    enable row level security;
+alter table payments       enable row level security;
+alter table activity_log   enable row level security;
+alter table chat_imports   enable row level security;
+alter table setup_sessions enable row level security;
+
+create policy own on shops for all
+  using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
+create policy own on items          for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on ingredients    for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on customers      for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on messages       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on orders         for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on payments       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on activity_log   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on chat_imports   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+-- shortcut: an unsaved setup session (shop_id null) is reachable only via the service role; add an owner column if F17 needs user access before Save.
+create policy own on setup_sessions for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on recipe_lines for all
+  using (is_shop_owner((select shop_id from items where id = item_id)))
+  with check (is_shop_owner((select shop_id from items where id = item_id)));
+create policy own on order_lines for all
+  using (is_shop_owner((select shop_id from orders where id = order_id)))
+  with check (is_shop_owner((select shop_id from orders where id = order_id)));
+
+-- ── clone_demo_shop (P03, for B4's Try demo) ────────────────────────────────────
+-- Copies every demo template shop (is_demo, no owner) with all its rows to user_id,
+-- expiring in 24h. Timestamps shift by the template's age so "tomorrow" stays tomorrow.
+-- Returns the new shop ids. A signed-in user may clone only for themself.
+create function clone_demo_shop(user_id uuid) returns setof uuid
+  language plpgsql security definer set search_path = public as $$
+declare
+  salt text := gen_random_uuid()::text;  -- fresh ids on every call
+  src record;
+  d interval;
+begin
+  if auth.uid() is not null and auth.uid() <> user_id then
+    raise exception 'clone_demo_shop: can only clone for yourself';
+  end if;
+
+  for src in select * from shops where is_demo and owner_user_id is null order by name loop
+    d := now() - src.created_at;
+
+    insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples,
+                       unanswered_hours, lead_time_days, telegram_enabled, expires_at, created_at)
+    values (md5(src.id::text || salt)::uuid, user_id, src.name, src.business_type, true, src.language,
+            src.tone_examples, src.unanswered_hours, src.lead_time_days, false, now() + interval '24 hours', now());
+
+    insert into items (id, shop_id, name, aliases, unit, price, unit_cost, stock_qty, low_stock_at, daily_capacity, active)
+    select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, name, aliases, unit, price, unit_cost,
+           stock_qty, low_stock_at, daily_capacity, active
+    from items where shop_id = src.id;
+
+    insert into ingredients (id, shop_id, name, buy_unit, cost_per_buy_unit, in_pantry)
+    select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, name, buy_unit, cost_per_buy_unit, in_pantry
+    from ingredients where shop_id = src.id;
+
+    insert into recipe_lines (item_id, ingredient_id, qty_per_unit)
+    select md5(r.item_id::text || salt)::uuid, md5(r.ingredient_id::text || salt)::uuid, r.qty_per_unit
+    from recipe_lines r join items i on i.id = r.item_id where i.shop_id = src.id;
+
+    insert into customers (id, shop_id, display_name, channel, phone, channel_ref, created_at)
+    select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, display_name, channel, phone, channel_ref, created_at + d
+    from customers where shop_id = src.id;
+
+    insert into messages (id, shop_id, customer_id, direction, channel, text, image_path, sent_at, label, label_by,
+                          ai_json, status, reply_to, created_at)
+    select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, md5(customer_id::text || salt)::uuid,
+           direction, channel, text, image_path, sent_at + d, label, label_by, ai_json, status,
+           md5(reply_to::text || salt)::uuid, created_at + d
+    from messages where shop_id = src.id
+    order by reply_to nulls first;  -- replies after the messages they answer
+
+    insert into orders (id, shop_id, customer_id, pickup_at, payment_method, status, pay_status, source_message_id, changed, created_at)
+    select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, md5(customer_id::text || salt)::uuid,
+           pickup_at + d, payment_method, status, pay_status, md5(source_message_id::text || salt)::uuid, changed, created_at + d
+    from orders where shop_id = src.id;
+
+    insert into order_lines (order_id, item_id, qty, unit_price)
+    select md5(l.order_id::text || salt)::uuid, md5(l.item_id::text || salt)::uuid, l.qty, l.unit_price
+    from order_lines l join orders o on o.id = l.order_id where o.shop_id = src.id;
+
+    insert into payments (id, shop_id, customer_id, order_id, message_id, amount, reference, paid_on, image_hash, result, created_at)
+    select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, md5(customer_id::text || salt)::uuid,
+           md5(order_id::text || salt)::uuid, md5(message_id::text || salt)::uuid, amount, reference,
+           (paid_on + d)::date, image_hash, result, created_at + d
+    from payments where shop_id = src.id;
+
+    return next md5(src.id::text || salt)::uuid;
+  end loop;
+end $$;
+
+revoke execute on function clone_demo_shop(uuid) from public, anon;
+grant execute on function clone_demo_shop(uuid) to authenticated, service_role;
