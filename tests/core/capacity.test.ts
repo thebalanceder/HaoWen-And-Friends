@@ -1,0 +1,109 @@
+// F11 daily capacity: pure rule + seam test through processMessage (PGlite + schema.sql + seed.sql, ILMU mocked).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callJson } from "@/lib/ilmu";
+import { fullItems } from "@/lib/capacity";
+import { processMessage } from "@/lib/process";
+import { ProcessResult } from "@/lib/schemas";
+
+vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
+
+const KUIH = "a0000000-0000-4000-8000-000000000001";
+const SAT = "2027-01-09T10:00:00+08:00"; // a day with no seeded orders; seri muka capacity is 60
+const SUPABASE_STUB = `
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+`;
+const base = JSON.parse(readFileSync(join(__dirname, "../fixtures/ilmu", "new-order.json"), "utf8"));
+
+let db: PGlite;
+const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0];
+
+/** Customer `sender` orders `qty` seri muka for `pickup`. */
+async function order(sender: string, qty: number, pickup = SAT) {
+  vi.mocked(callJson).mockResolvedValueOnce({ ...base.ai, lines: [{ item: "seri muka", qty }], pickup });
+  return ProcessResult.parse(await processMessage(KUIH, { ...base.message, sender }, db));
+}
+async function setQty(sender: string, qty: number) {
+  vi.mocked(callJson).mockResolvedValueOnce({
+    ...base.ai, label: "change", lines: [{ item: "seri muka", qty }], pickup: null,
+    change: { op: "set_qty", target: { item: "seri muka", pickup: null } }, draft: "Baik, dah tukar.",
+  });
+  return ProcessResult.parse(await processMessage(KUIH, { ...base.message, sender }, db));
+}
+const status = async (id: string) => (await one<{ status: string }>(`select status from orders where id = $1`, [id]))!.status;
+const draft = async (messageId: string) =>
+  (await one<{ text: string; status: string }>(`select text, status from messages where reply_to = $1`, [messageId]));
+
+beforeEach(async () => {
+  db = new PGlite();
+  await db.exec(SUPABASE_STUB);
+  await db.exec(readFileSync("supabase/schema.sql", "utf8"));
+  await db.exec(readFileSync("supabase/seed.sql", "utf8"));
+}, 60_000);
+afterEach(async () => {
+  vi.mocked(callJson).mockReset();
+  await db?.close();
+});
+
+describe("fullItems", () => {
+  it("flags only items whose day total is over a set capacity", () => {
+    expect(fullItems([
+      { name: "A", daily_capacity: 10, used: 10 },
+      { name: "B", daily_capacity: 10, used: 11 },
+      { name: "C", daily_capacity: null, used: 999 },
+    ])).toEqual(["B"]);
+  });
+});
+
+describe("capacity in processMessage", () => {
+  it("order up to capacity is open; the order that goes over is flagged with a 'sorry, full' draft", async () => {
+    const first = await order("Zed", 60);
+    expect(await status(first.order_id!)).toBe("open");
+    expect((await draft(first.message_id!))!.text).toBe(base.ai.draft);
+
+    const second = await order("Yan", 1);
+    expect(second).toMatchObject({ status: "processed" });
+    expect(await status(second.order_id!)).toBe("over_capacity");
+    const d = (await draft(second.message_id!))!;
+    expect(d.status).toBe("draft"); // never sent without the seller's tap
+    expect(d.text).toMatch(/penuh/);
+    expect(d.text).toMatch(/Seri muka/);
+    expect(await status(first.order_id!)).toBe("open");
+  });
+
+  it("another day does not count", async () => {
+    await order("Zed", 60);
+    const other = await order("Yan", 60, "2027-01-10T10:00:00+08:00");
+    expect(await status(other.order_id!)).toBe("open");
+  });
+
+  it("null capacity is unlimited", async () => {
+    await db.query(`update items set daily_capacity = null where name = 'Seri muka'`);
+    const res = await order("Zed", 1000);
+    expect(await status(res.order_id!)).toBe("open");
+  });
+
+  it("cancelled orders do not count", async () => {
+    const first = await order("Zed", 60);
+    await db.query(`update orders set status = 'cancelled' where id = $1`, [first.order_id]);
+    const res = await order("Yan", 60);
+    expect(await status(res.order_id!)).toBe("open");
+  });
+
+  it("a change that goes over flags the order; changing back down reopens it", async () => {
+    const zed = (await order("Zed", 50)).order_id!;
+    await order("Yan", 10);
+    const up = await setQty("Zed", 55);
+    expect(up.order_id).toBe(zed);
+    expect(await status(zed)).toBe("over_capacity");
+    expect((await draft(up.message_id!))!.text).toMatch(/penuh/);
+
+    const down = await setQty("Zed", 50);
+    expect(await status(zed)).toBe("open");
+    expect((await draft(down.message_id!))!.text).toBe("Baik, dah tukar.");
+  });
+});

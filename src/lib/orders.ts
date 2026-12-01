@@ -1,5 +1,6 @@
 // Deterministic order rules (plain TS, not prompt judgement): create / change / cancel, the
 // change-target rule, needs-a-look routing and stock reservation. Prices always come from the DB.
+import { applyCapacity } from "./capacity";
 import type { AiResult, NormalizedMessage } from "./schemas";
 
 /** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
@@ -13,7 +14,8 @@ export type Outcome = {
   order_id: string | null;
   reason: string | null;
   candidate_order_ids: string[];
-  items?: string[]; // the unknown or short-of-stock item names behind `reason`
+  items?: string[]; // the unknown, short-of-stock or over-capacity item names
+  draft?: string; // replaces the AI draft (fixed "sorry, full" template when over capacity)
 };
 
 const LIVE = `status in ('open', 'over_capacity')`; // orders that still hold stock and can be changed
@@ -107,6 +109,9 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
   const review = (reason: string, extra: Partial<Outcome> = {}): Outcome =>
     ({ status: "needs_review", order_id: null, reason, candidate_order_ids: [], ...extra });
 
+  const full = (o: Outcome, c: { items: string[]; draft: string | null }): Outcome =>
+    c.draft ? { ...o, items: c.items, draft: c.draft } : o;
+
   if (ai.confidence < 0.7) return review("low_confidence");
   if (ai.label !== "order" && ai.label !== "change" && ai.label !== "cancel") return done(null);
 
@@ -128,9 +133,10 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     for (const [itemId, qty] of want)
       await q.query(`insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2`,
         [id, itemId, qty]);
+    const cap = await applyCapacity(q, id);
     await log(q, shopId, "order_created", id, null);
     // no pickup: the order exists (kept out of the plan by dayPlan) but the seller must ask for a date
-    return ai.pickup ? done(id) : review("no_pickup", { order_id: id });
+    return ai.pickup ? full(done(id), cap) : review("no_pickup", { order_id: id });
   }
 
   // change / cancel: find the target order deterministically
@@ -177,6 +183,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     return ask("unclear_change");
   }
   await q.query(`update orders set changed = true where id = $1`, [t.id]);
+  const cap = await applyCapacity(q, t.id);
   await log(q, shopId, "order_changed", t.id, before);
-  return done(t.id);
+  return full(done(t.id), cap);
 }
