@@ -9,9 +9,9 @@ Full spec: [../spec/SPEC.md](../spec/SPEC.md). Rules: [../../AGENTS.md](../../AG
 
 ## Tickets (in order)
 
-- **P11 Chat export parser (start today, needs only P00 types).** Android and iPhone `.txt` formats (both date styles, multi-line messages, media placeholders). Incremental by `chat_imports.last_message_at`.
+- **P11 Chat export parser (start today, needs only P00 types).** **Taken by B1 (#14).** Android and iPhone `.txt` formats (both date styles, multi-line messages, media placeholders). Incremental by `chat_imports.last_message_at`.
   Done-check: parser tests pass on both formats; re-import adds 0; longer file adds only new ones.
-- **P06a Paste splitter.** `splitPaste(text)` → lines with sender if present (`[1/12, 9:01 pm] Aina: ...`), else no sender (UI asks "From who?").
+- **P06a Paste splitter.** **Taken by B1 (#15).** `splitPaste(text)` → lines with sender if present (`[1/12, 9:01 pm] Aina: ...`), else no sender (UI asks "From who?").
   Done-check: tests for WhatsApp-copied blocks, plain lines, and mixed.
 - **P10 Screenshot import.** Flash reads only left-side bubbles + timestamps (right side = context). Unclear bubbles → needs a look. Uses B1's `callJson`.
   Done-check: 3 realistic screenshots give the expected messages; no seller reply becomes an order.
