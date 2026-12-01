@@ -39,11 +39,10 @@ const run = async (name: string, p: string, images?: string[]) => {
 for (const [i, text] of lines.entries()) await run(`#${i + 1}`, prompt(text));
 
 const slip = process.argv[2] ?? "tests/fixtures/ilmu/slip.jpg";
-let total = lines.length;
+const total = lines.length + 1; // slip counts: missing slip fails the run
 try {
   const mime = extname(slip) === ".png" ? "image/png" : "image/jpeg";
   const dataUrl = `data:${mime};base64,${readFileSync(slip).toString("base64")}`;
-  total++;
   await run("slip", prompt("[customer sent this payment slip image]"), [dataUrl]);
 } catch (e) {
   if (e instanceof AiPaused) throw e;
