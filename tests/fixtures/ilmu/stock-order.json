@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Hana", "text": "sis nak kemeja putih 2 helai, esok cod", "sent_at": "2026-12-01T19:00:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "order",
+    "lines": [{ "item": "kemeja putih", "qty": 2 }],
+    "pickup": "2026-12-02T18:00:00+08:00",
+    "payment_method": "cod",
+    "change": null,
+    "confidence": 0.9,
+    "draft": "Ok sis, Ayu simpan kemeja putih 2 helai untuk awak ya."
+  }
+}

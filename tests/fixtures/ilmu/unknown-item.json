@@ -1,0 +1,12 @@
+{
+  "message": { "sender": "Chloe", "text": "kak ada onde-onde tak? nak 2 kotak esok", "sent_at": "2026-12-01T16:00:00+08:00", "channel": "paste" },
+  "ai": {
+    "label": "order",
+    "lines": [{ "item": "onde-onde", "qty": 2 }],
+    "pickup": "2026-12-02T10:00:00+08:00",
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.85,
+    "draft": "Hi Chloe, sekejap akak check ya."
+  }
+}
