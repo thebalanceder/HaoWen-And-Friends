@@ -1,0 +1,20 @@
+{
+  "message": {
+    "sender": "Aina",
+    "text": "Kak nak order seri muka 2 kotak dgn karipap 1, ambik esok pagi 9am. COD ye",
+    "sent_at": "2026-12-01T20:15:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "order",
+    "lines": [
+      { "item": "seri muka", "qty": 2 },
+      { "item": "karipap", "qty": 1 }
+    ],
+    "pickup": "2026-12-02T09:00:00+08:00",
+    "payment_method": "cod",
+    "change": null,
+    "confidence": 0.93,
+    "draft": "Baik Aina! Seri muka 2 kotak + karipap 1, ambil esok 9 pagi, bayar COD. Terima kasih!"
+  }
+}
