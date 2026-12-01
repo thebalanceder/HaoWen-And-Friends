@@ -22,6 +22,9 @@ gh issue view 1 --comments | tail -40                            # latest board 
 ```
 If an open PR touches a file you are about to edit, **stop** and message its owner first.
 
+## Day 1: wait for P00 before writing code
+B1's P00 (scaffold, `package.json`, `schemas.ts`) is the base everyone builds on. Until the board shows `P00 merged — start building`, B2/B3/B4 only install, make tickets and read their slice. **Never create your own scaffold, `package.json`, `tsconfig` or `schemas.ts`.** Then branch from the fresh `main`.
+
 ## Turning your slice into tickets (once, day 1)
 Use the `to-tickets` skill on `docs/slices/B<N>-*.md`. Each ticket becomes one GitHub issue:
 - title `P07 Tonight + Orders`, labels `ticket`, `b<N>`, `status:todo`
@@ -53,7 +56,7 @@ The receiver answers with a comment, does the work in its own PR, and closes the
 | `AGENTS.md`, `docs/COORDINATION.md`, `.github/**` | Team lead; change only after a board post |
 | `docs/build-log/B<N>.md` | each builder their own |
 
-Adding a dependency: allowed in your own PR; if the lockfile conflicts, rebase and run `pnpm install` to regenerate it.
+Adding a dependency: P00 pre-installs everything the spec names, so ask yourself first if you really need a new one. If you do, add it in your own PR with `pnpm add <pkg>`. On a `package.json` or `pnpm-lock.yaml` conflict while rebasing: take main's version of both (`git checkout --ours package.json pnpm-lock.yaml`, since in a rebase "ours" is main), run `pnpm add <your pkg>` again, `git add` both and continue the rebase. Never hand-edit the lockfile.
 
 ## Calendar (freeze 7 Dec 12:00)
 | Day | B1 | B2 | B3 | B4 |

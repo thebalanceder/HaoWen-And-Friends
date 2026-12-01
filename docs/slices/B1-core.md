@@ -9,7 +9,7 @@ Full spec: [../spec/SPEC.md](../spec/SPEC.md). Schema: [../spec/04-Backend-Schem
 
 ## Tickets (in order)
 
-- **P00 Contract (ship within 3 hours, merge first).** Next.js + TS + Tailwind + pnpm + vitest scaffold. `src/lib/schemas.ts` with zod types: `ShopConfig`, `NormalizedMessage {sender?, text?, image?, sent_at, channel}`, `AiResult` (label, lines, pickup, payment, change target/op, confidence, draft), `Order`, `OrderLine`, `PlanResult`. `supabase/schema.sql` from 04 + SPEC schema changes. Stub `processMessage(shopId, msg)` that returns a fixture. 3 recorded ILMU fixtures in `tests/fixtures/ilmu/`.
+- **P00 Contract (ship within 3 hours, merge first).** Next.js + TS + Tailwind + pnpm + vitest scaffold. `src/lib/schemas.ts` with zod types: `ShopConfig`, `NormalizedMessage {sender?, text?, image?, sent_at, channel}`, `AiResult` (label, lines, pickup, payment, change target/op, confidence, draft), `Order`, `OrderLine`, `PlanResult`. `supabase/schema.sql` from 04 + SPEC schema changes. Stub `processMessage(shopId, msg)` that returns a fixture. 3 recorded ILMU fixtures in `tests/fixtures/ilmu/`. Pre-install every package the spec names so others rarely touch the lockfile: `openai`, `zod`, `@supabase/supabase-js`, `@supabase/ssr`, `tailwindcss`, `vitest`, `@playwright/test`. When merged, post `P00 merged — start building` on the Team board (#1).
   Done-check: `pnpm typecheck && pnpm test` pass on main; B2/B3/B4 confirm on the board they can import the types.
 - **P01 Deploy.** Supabase project linked, `.env.example` (no secrets), Vercel deploy.
   Done-check: live URL loads in a private window.
