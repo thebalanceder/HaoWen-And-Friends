@@ -46,7 +46,7 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
 
   const out = await db.transaction(async (tx) => {
     const o = await applyAi(tx, shopId, customerId, messageId, ai);
-    await finishMessage(tx, messageId, o.status, ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });
+    await finishMessage(tx, messageId, o.status, o.draft ? { ...ai, draft: o.draft } : ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });
     return o;
   });
   return {
