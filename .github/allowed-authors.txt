@@ -1,0 +1,7 @@
+# One email per line: the git user.email each builder commits with.
+# Check yours with: git config user.email
+# GitHub's web merge committer is always allowed.
+B1-email@example.com
+B2-email@example.com
+B3-email@example.com
+B4-email@example.com

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ID}} workflow · KedaiAgent</title>
+<style>
+  :root { --bg:#f6f4ef; --ink:#1c1b19; --muted:#6b675f; --line:#dcd7cc; --card:#fffdf8; --accent:#0b6b4f; --warn:#a33b1f; --code:#1f2421; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151614; --ink:#ecebe6; --muted:#a3a097; --line:#33352f; --card:#1d1f1b; --accent:#5cc39b; --warn:#f08a6c; --code:#0f110f; } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif }
+  main { max-width:860px; margin:0 auto; padding:40px 20px 80px }
+  header p { color:var(--muted); margin:.25rem 0 0 }
+  h1 { font-size:2rem; margin:0; letter-spacing:-.02em }
+  h2 { font-size:1.15rem; margin:2.5rem 0 .75rem; padding-top:1rem; border-top:1px solid var(--line) }
+  .tag { display:inline-block; font-size:.8rem; padding:.15rem .55rem; border:1px solid var(--line); border-radius:99px; margin:.5rem .3rem 0 0; color:var(--muted) }
+  ol.loop { list-style:none; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; counter-reset:s }
+  ol.loop li { counter-increment:s; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-size:.92rem }
+  ol.loop li::before { content:counter(s); display:block; font-weight:700; color:var(--accent); font-size:1.1rem }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--muted); font-weight:600 }
+  .prompt { position:relative; margin:.5rem 0 1rem }
+  .prompt pre { margin:0; background:var(--code); color:#e7efe9; padding:14px 16px; border-radius:10px; white-space:pre-wrap; font:13.5px/1.5 ui-monospace,Consolas,monospace }
+  .prompt button { position:absolute; top:8px; right:8px; font:inherit; font-size:.8rem; padding:.25rem .7rem; border-radius:6px; border:1px solid #4a524c; background:#2b322d; color:#e7efe9; cursor:pointer }
+  .prompt button:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .who { font-size:.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em }
+  .never li { margin:.3rem 0 } .never strong { color:var(--warn) }
+  code { font:13.5px ui-monospace,Consolas,monospace }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>{{ID}} · {{SLICE}}</h1>
+  <p>Your workflow for KedaiAgent. Built with <strong>{{AGENT}}</strong>, shipped to GitHub with <strong>ILMUcode</strong>.</p>
+  <span class="tag">Repo: thebalanceder/HaoWen-And-Friends</span><span class="tag">Freeze: 7 Dec 12:00</span><span class="tag">Slice: docs/slices/{{SLICE_FILE}}</span>
+</header>
+
+<h2>Install result</h2>
+<table><tr><th>Item</th><th>Status</th><th>Note</th></tr>
+{{INSTALL_ROWS}}
+</table>
+<p>{{RESTART_NOTE}}</p>
+
+<h2>Your loop for every ticket</h2>
+<ol class="loop">
+  <li><strong>Sync</strong><br>Read messages and open PRs on GitHub.</li>
+  <li><strong>Claim</strong><br>Assign the ticket issue, label <code>status:doing</code>.</li>
+  <li><strong>Branch</strong><br><code>{{BRANCH_EXAMPLE}}</code> from fresh main.</li>
+  <li><strong>Build test-first</strong><br>One ticket, one fresh chat.</li>
+  <li><strong>Self-check</strong><br>typecheck, tests, Done-check.</li>
+  <li><strong>Ship</strong><br>ILMUcode commits, pushes, opens the PR.</li>
+  <li><strong>Merge</strong><br>Squash-merge when CI is green.</li>
+  <li><strong>Announce</strong><br>One line on the Team board.</li>
+</ol>
+
+<h2>Your tickets</h2>
+<table><tr><th>Ticket</th><th>What</th><th>Waits on</th></tr>
+{{TICKET_ROWS}}
+</table>
+<p>Files you own: {{OWNED}}. Anything else → message its owner.</p>
+
+<h2>1 · Once, today: turn your slice into GitHub tickets</h2>
+<p class="who">Paste into {{AGENT}}</p>
+<div class="prompt"><button type="button">Copy</button><pre>Read AGENTS.md, docs/COORDINATION.md and docs/slices/{{SLICE_FILE}}. Use the to-tickets skill to publish one GitHub issue per ticket in my slice, in order. Each issue: title like "P07 Tonight + Orders", labels ticket, b{{N}}, status:todo; body with goal, the Done-check copied word for word, files it will touch, and "Blocked by: #n" for any issue owned by another builder. Check `gh repo view --json nameWithOwner` is thebalanceder/HaoWen-And-Friends first. Then post one line on issue #1: "{{ID}} tickets ready: #a–#b".</pre></div>
+
+<h2>2 · Start of every session: sync</h2>
+<p class="who">Paste into {{AGENT}} (new chat)</p>
+<div class="prompt"><button type="button">Copy</button><pre>I am {{ID}}. Run the sync from docs/COORDINATION.md for b{{N}}: open to:b{{N}} messages, my status:doing tickets, open PRs and the files they touch, last board posts. Answer any message to me first (comment on the issue). Then tell me in 5 lines: messages handled, what's blocked, which ticket to do next and whether any open PR touches its files.</pre></div>
+
+<h2>3 · Build one ticket</h2>
+<p class="who">Paste into {{AGENT}} (same chat as the sync, or a fresh one)</p>
+<div class="prompt"><button type="button">Copy</button><pre>Work on ticket #&lt;n&gt; only. Claim it (assign me, status:doing, comment the branch name), then `git switch main && git pull --ff-only && git switch -c {{BRANCH_EXAMPLE}}`. Build it test-first with the tdd skill, touching only files my slice owns. {{BUILD_HINT}} Keep context under 50%: at 60% post a HANDOFF comment on the issue and tell me to start a new chat. When done run `pnpm typecheck && pnpm test`, check the Done-check, rebase on origin/main, and write the PR body to .builder/pr-&lt;ticket&gt;.md using .github/pull_request_template.md. Don't commit with AI trailers and don't push; stop and tell me "ready to ship".</pre></div>
+
+<h2>4 · Ship with ILMUcode</h2>
+<p class="who">Paste into ILMUcode (open the same repo folder)</p>
+<div class="prompt"><button type="button">Copy</button><pre>On branch {{BRANCH_EXAMPLE}} in this repo: show git status and a short diff summary, run pnpm typecheck && pnpm test, then commit the changes with message "feat(&lt;scope&gt;): &lt;ticket&gt; &lt;summary&gt;" using my own git user. No Co-Authored-By trailers and no mention of any AI tool in the commit, PR title or PR body. Push the branch (use the GitHub device-code flow if not connected, not gh auth login), then open a PR to main with the body from .builder/pr-&lt;ticket&gt;.md. Do not merge. Show me `git log origin/main..HEAD --format='%an &lt;%ae&gt;%n%B'` and the PR URL.</pre></div>
+
+<h2>5 · Merge and announce</h2>
+<p class="who">Paste into {{AGENT}}</p>
+<div class="prompt"><button type="button">Copy</button><pre>Check PR #&lt;pr&gt; with `gh pr checks`. If guard and checks are green and it isn't labelled contract (or the owner approved), run `gh pr merge &lt;pr&gt; --squash --delete-branch`, set the ticket issue to closed, then post on issue #1: "{{ID}} merged &lt;ticket&gt; (#&lt;pr&gt;)". If guard failed for AI attribution, fix the commit message with `git commit --amend -m` (no editor), force-push my branch only, and re-check.</pre></div>
+
+<h2>6 · Talk to another builder's agent</h2>
+<div class="prompt"><button type="button">Copy</button><pre>gh issue create --title "[{{ID}}→B?] what I need" --label "to:b?,from:b{{N}}" --body "What, why, which ticket is blocked (#n)."
+gh issue list --label "to:b{{N}}" --state open   # messages to me</pre></div>
+
+<h2>7 · Smart zone</h2>
+<ul>{{CONTEXT_TIPS}}</ul>
+
+<h2>Never break</h2>
+<ul class="never">
+  <li><strong>No AI attribution</strong> in commits, PRs or comments. Only the 4 builders show on GitHub. CI blocks it.</li>
+  <li><strong>Never commit to main</strong> or push to someone else's branch.</li>
+  <li><strong>Only your files.</strong> Shared types and schema change only through B1.</li>
+  <li><strong>No secrets in git.</strong> The ILMU key lives in <code>.env.local</code>.</li>
+  <li><strong>Commits only 1–7 Dec.</strong> Nothing on 8 Dec.</li>
+</ul>
+</main>
+<script>
+  document.querySelectorAll('.prompt button').forEach(b => b.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(b.nextElementSibling.textContent);
+    b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500);
+  }));
+</script>
+</body>
+</html>

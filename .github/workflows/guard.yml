@@ -1,0 +1,45 @@
+name: guard
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  attribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Only team authors, no AI attribution
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          fail=0
+          allowed=$(grep -v '^#' .github/allowed-authors.txt | tr 'A-Z' 'a-z')
+          bad='co-authored-by:|generated with|🤖|noreply@anthropic\.com'
+          for c in $(git rev-list "$BASE..$HEAD"); do
+            for who in $(git show -s --format='%ae %ce' "$c" | tr 'A-Z' 'a-z'); do
+              [ "$who" = "noreply@github.com" ] && continue
+              echo "$allowed" | grep -qxF "$who" || { echo "::error::$c author/committer $who is not in .github/allowed-authors.txt"; fail=1; }
+            done
+            git show -s --format='%B' "$c" | grep -iqE "$bad" && { echo "::error::$c message has AI attribution"; fail=1; }
+          done
+          printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -iqE "$bad" && { echo "::error::PR title/body has AI attribution"; fail=1; }
+          exit $fail
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip until the app exists
+        id: app
+        run: test -f package.json && echo "ok=1" >> "$GITHUB_OUTPUT" || echo "No package.json yet"
+      - uses: pnpm/action-setup@v4
+        if: steps.app.outputs.ok
+      - uses: actions/setup-node@v4
+        if: steps.app.outputs.ok
+        with: { node-version: 20, cache: pnpm }
+      - if: steps.app.outputs.ok
+        run: pnpm install --frozen-lockfile && pnpm typecheck && pnpm test
