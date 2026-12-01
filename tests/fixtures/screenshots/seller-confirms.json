@@ -1,0 +1,16 @@
+{
+  "note": "iPhone screenshot where the seller's own bubbles carry the order details; the customer only says yes. Seller picked the sender name.",
+  "options": { "date": "2026-11-30", "sender": "Ben" },
+  "read": {
+    "contact": "Ben Office",
+    "bubbles": [
+      { "side": "right", "text": "Hi Ben, nak confirm order kuih lapis 5 kotak untuk Sabtu?", "time": "10:02 AM", "clear": true },
+      { "side": "right", "text": "Total RM50, transfer ye", "time": "10:02 AM", "clear": true },
+      { "side": "left", "text": "Yes confirm", "time": "10:20 AM", "clear": true },
+      { "side": "right", "text": "Tukar jadi 8 kotak ok?", "time": "10:21 AM", "clear": true }
+    ]
+  },
+  "expected": [
+    { "sender": "Ben", "text": "Yes confirm", "sent_at": "2026-11-30T10:20:00+08:00", "channel": "screenshot", "unclear": false }
+  ]
+}

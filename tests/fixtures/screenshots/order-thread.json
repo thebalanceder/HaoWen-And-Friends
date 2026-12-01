@@ -1,0 +1,18 @@
+{
+  "note": "Recorded-style flash read of an Android screenshot: customer orders, seller asks pickup, customer answers.",
+  "options": { "date": "2026-12-01" },
+  "read": {
+    "contact": "Aina",
+    "bubbles": [
+      { "side": "left", "text": "Assalamualaikum kak", "time": "8:14 pm", "clear": true },
+      { "side": "left", "text": "Kak nak order seri muka 2 kotak dgn karipap 1, ambik esok pagi 9am. COD ye", "time": "8:15 pm", "clear": true },
+      { "side": "right", "text": "Waalaikumsalam! Boleh, seri muka 2 kotak + karipap 1 esok 9 pagi ye", "time": "8:17 pm", "clear": true },
+      { "side": "left", "text": "Ok terima kasih kak", "time": "8:18 pm", "clear": true }
+    ]
+  },
+  "expected": [
+    { "sender": "Aina", "text": "Assalamualaikum kak", "sent_at": "2026-12-01T20:14:00+08:00", "channel": "screenshot", "unclear": false },
+    { "sender": "Aina", "text": "Kak nak order seri muka 2 kotak dgn karipap 1, ambik esok pagi 9am. COD ye", "sent_at": "2026-12-01T20:15:00+08:00", "channel": "screenshot", "unclear": false },
+    { "sender": "Aina", "text": "Ok terima kasih kak", "sent_at": "2026-12-01T20:18:00+08:00", "channel": "screenshot", "unclear": false }
+  ]
+}

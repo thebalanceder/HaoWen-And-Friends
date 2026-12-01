@@ -1,0 +1,18 @@
+{
+  "note": "24-hour clock screenshot with no header; the top bubble is cut off and one time is hidden behind a reaction.",
+  "options": { "date": "2026-12-02" },
+  "read": {
+    "contact": null,
+    "bubbles": [
+      { "side": "left", "text": "...lapis 2 kotak untuk", "time": "21:40", "clear": false },
+      { "side": "right", "text": "Boleh kak", "time": "21:41", "clear": true },
+      { "side": "left", "text": "Karipap 3 sekali ye", "time": null, "clear": true },
+      { "side": "left", "text": "<image>", "time": "21.45", "clear": true }
+    ]
+  },
+  "expected": [
+    { "text": "...lapis 2 kotak untuk", "sent_at": "2026-12-02T21:40:00+08:00", "channel": "screenshot", "unclear": true },
+    { "text": "Karipap 3 sekali ye", "sent_at": "2026-12-02T21:40:00+08:00", "channel": "screenshot", "unclear": true },
+    { "text": "<image>", "sent_at": "2026-12-02T21:45:00+08:00", "channel": "screenshot", "unclear": false }
+  ]
+}
