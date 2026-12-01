@@ -1,5 +1,5 @@
 // Deterministic order rules (plain TS, not prompt judgement): create / change / cancel, the
-// change-target rule, needs-a-look routing and stock reservation. Prices always come from the DB.
+// change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
 import { applyCapacity } from "./capacity";
 import type { AiResult, NormalizedMessage } from "./schemas";
 
@@ -7,7 +7,7 @@ import type { AiResult, NormalizedMessage } from "./schemas";
 export type Query = { query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
 export type Db = Query & { transaction<T>(fn: (tx: Query) => Promise<T>): Promise<T> };
 
-export type Item = { id: string; name: string; aliases: string[]; stock_qty: number | null };
+export type Item = { id: string; name: string; aliases: string[]; unit: string; stock_qty: number | null };
 export type OpenOrder = { id: string; day: string | null; lines: { item_id: string; qty: number }[] };
 export type Outcome = {
   status: "processed" | "needs_review";
@@ -42,7 +42,7 @@ export function pickTarget(
 }
 
 export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
-  return (await q.query<Item>(`select id, name, aliases, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
+  return (await q.query<Item>(`select id, name, aliases, unit, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
 }
 
 export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
@@ -90,17 +90,31 @@ const log = (q: Query, shopId: string, kind: string, orderId: string, before: un
            values ($1, 'ai', $2, 'orders', $3, $4::jsonb, ${SNAPSHOT})`,
     [shopId, kind, orderId, before === null ? null : JSON.stringify(before)]);
 
-/** Names of stock-tracked items whose wanted qty plus what other live orders reserve exceeds stock_qty. */
-async function shortOfStock(q: Query, items: Item[], want: Map<string, number>, exceptOrder: string | null) {
-  const tracked = items.filter((i) => i.stock_qty !== null && want.has(i.id));
-  if (!tracked.length) return [];
+// Stock: items.stock_qty is what is LEFT after live orders (seed meaning, and dayPlan reads it so).
+// Every order write therefore moves stock_qty by what the order holds after minus before.
+
+/** Qty per item an order holds out of stock (a cancelled order holds none; done keeps its deduction). */
+export async function held(q: Query, orderId: string): Promise<Map<string, number>> {
+  const { rows } = await q.query<{ item_id: string; qty: number }>(`
+    select l.item_id, l.qty from order_lines l join orders o on o.id = l.order_id
+    where o.id = $1 and o.status <> 'cancelled'`, [orderId]);
+  return new Map(rows.map((r) => [r.item_id, r.qty]));
+}
+
+/** Take the order's new holding out of stock_qty and give back what it held before (`before` from `held`). */
+export async function moveStock(q: Query, orderId: string, before: Map<string, number>) {
+  const after = await held(q, orderId);
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const d = (after.get(id) ?? 0) - (before.get(id) ?? 0);
+    if (d) await q.query(`update items set stock_qty = stock_qty - $2 where id = $1 and stock_qty is not null`, [id, d]);
+  }
+}
+
+/** Names of stock-tracked items whose wanted qty exceeds what is left plus what this order already holds. */
+function shortOfStock(items: Item[], want: Map<string, number>, holds: Map<string, number> = new Map()) {
   // shortcut: no row lock, so two simultaneous orders can oversell the last unit; add `for update` on items if that shows up
-  const { rows } = await q.query<{ item_id: string; n: number }>(`
-    select l.item_id, sum(l.qty)::int as n from order_lines l join orders o on o.id = l.order_id
-    where o.${LIVE} and l.item_id = any($1::uuid[]) and o.id is distinct from $2::uuid group by l.item_id`,
-    [tracked.map((i) => i.id), exceptOrder]);
-  const reserved = new Map(rows.map((r) => [r.item_id, r.n]));
-  return tracked.filter((i) => want.get(i.id)! + (reserved.get(i.id) ?? 0) > i.stock_qty!).map((i) => i.name);
+  return items.filter((i) => i.stock_qty !== null && want.has(i.id) && want.get(i.id)! - (holds.get(i.id) ?? 0) > i.stock_qty)
+    .map((i) => i.name);
 }
 
 /** Apply a validated AI result to the customer's orders. Run inside one transaction. */
@@ -124,7 +138,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     if (!lines.length) return review("no_items");
     const want = new Map<string, number>();
     for (const l of lines) want.set(l.item.id, (want.get(l.item.id) ?? 0) + l.qty);
-    const short = await shortOfStock(q, items, want, null);
+    const short = shortOfStock(items, want);
     if (short.length) return review("not_enough_stock", { items: short });
     const o = await q.query<{ id: string }>(`
       insert into orders (shop_id, customer_id, pickup_at, payment_method, source_message_id)
@@ -133,6 +147,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     for (const [itemId, qty] of want)
       await q.query(`insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2`,
         [id, itemId, qty]);
+    await moveStock(q, id, new Map());
     const cap = await applyCapacity(q, id);
     await log(q, shopId, "order_created", id, null);
     // no pickup: the order exists (kept out of the plan by dayPlan) but the seller must ask for a date
@@ -149,10 +164,12 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
   if (!("id" in t)) return review(t.candidates.length ? "ambiguous_order" : "no_open_order", { candidate_order_ids: t.candidates });
   const target = orders.find((o) => o.id === t.id)!;
   const before = await snapshot(q, t.id);
+  const holds = await held(q, t.id);
   const ask = (reason: string) => review(reason, { candidate_order_ids: [t.id] });
 
   if (ai.label === "cancel") {
-    await q.query(`update orders set status = 'cancelled' where id = $1`, [t.id]); // releases its reserved stock
+    await q.query(`update orders set status = 'cancelled' where id = $1`, [t.id]);
+    await moveStock(q, t.id, holds); // releases its reserved stock
     await log(q, shopId, "order_cancelled", t.id, before);
     return done(t.id);
   }
@@ -162,7 +179,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     if (!lines.length) return ask("no_items");
     const want = new Map(target.lines.map((l) => [l.item_id, l.qty]));
     for (const l of lines) want.set(l.item.id, (op === "add_item" ? (want.get(l.item.id) ?? 0) : 0) + l.qty);
-    const short = await shortOfStock(q, items, new Map(lines.map((l) => [l.item.id, want.get(l.item.id)!])), t.id);
+    const short = shortOfStock(items, new Map(lines.map((l) => [l.item.id, want.get(l.item.id)!])), holds);
     if (short.length) return review("not_enough_stock", { items: short, candidate_order_ids: [t.id] });
     for (const l of lines) // existing lines keep the price agreed at order time; new lines take today's price
       await q.query(`
@@ -183,6 +200,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     return ask("unclear_change");
   }
   await q.query(`update orders set changed = true where id = $1`, [t.id]);
+  await moveStock(q, t.id, holds);
   const cap = await applyCapacity(q, t.id);
   await log(q, shopId, "order_changed", t.id, before);
   return full(done(t.id), cap);

@@ -6,6 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiInvalid, AiPaused, callJson } from "@/lib/ilmu";
 import { processMessage } from "@/lib/process";
+import { undo } from "@/lib/undo";
 import { ProcessResult } from "@/lib/schemas";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
@@ -37,11 +38,9 @@ const lines = async (orderId: string) =>
     `select i.name, l.qty, l.unit_price from order_lines l join items i on i.id = l.item_id where l.order_id = $1 order by i.name`,
     [orderId],
   )).rows.map((r) => [r.name, r.qty, Number(r.unit_price)]);
+// stock_qty is what is left after live orders (seed meaning), so it is read as is
 const left = async (itemName: string) =>
-  Number((await one<{ n: number }>(`
-    select i.stock_qty - coalesce(sum(l.qty) filter (where o.status = 'open'), 0) as n
-    from items i left join order_lines l on l.item_id = i.id left join orders o on o.id = l.order_id
-    where i.name = $1 group by i.id`, [itemName]))!.n);
+  Number((await one<{ n: number }>(`select stock_qty as n from items where name = $1`, [itemName]))!.n);
 
 beforeEach(async () => {
   db = new PGlite();
@@ -155,5 +154,35 @@ describe("processMessage", () => {
     const cancel = await processMessage(AYU, { ...fx("cancel.json").message, sender: "Hana" }, db);
     expect(cancel).toMatchObject({ status: "processed", order_id: first.order_id });
     expect(await left("Kemeja putih (L)")).toBe(3);
+  });
+
+  it("stock: the last unit after open reservations can still be ordered (stock_qty is already net)", async () => {
+    // seed: Kemeja biru (M) has 1 left after Farah's reservation
+    expect(await left("Kemeja biru (M)")).toBe(1);
+    const f = fx("stock-order.json");
+    vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, lines: [{ item: "kemeja biru", qty: 1 }] });
+    const res = await processMessage(AYU, f.message, db);
+    expect(res).toMatchObject({ status: "processed", review_reason: null });
+    expect(await left("Kemeja biru (M)")).toBe(0);
+  });
+
+  it("stock: undoing a created order gives its stock back, undoing that takes it again", async () => {
+    const first = await run(AYU, "stock-order.json");
+    const created = await one<{ id: number }>(`select id from activity_log where entity_id = $1 and kind = 'order_created'`, [first.order_id]);
+    const undoId = await undo(db, Number(created!.id));
+    expect(await left("Kemeja putih (L)")).toBe(3);
+    await undo(db, undoId);
+    expect(await left("Kemeja putih (L)")).toBe(1);
+  });
+
+  it("stock: changing qty moves stock by the difference only", async () => {
+    const first = await run(AYU, "stock-order.json"); // Hana takes 2 of 3
+    expect(await left("Kemeja putih (L)")).toBe(1);
+    const f = fx("stock-order.json");
+    vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, label: "change", lines: [{ item: "kemeja putih", qty: 3 }],
+      change: { op: "set_qty", target: { item: "kemeja putih", pickup: null } } });
+    const res = await processMessage(AYU, f.message, db);
+    expect(res).toMatchObject({ status: "processed", order_id: first.order_id });
+    expect(await left("Kemeja putih (L)")).toBe(0);
   });
 });

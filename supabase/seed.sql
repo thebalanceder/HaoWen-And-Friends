@@ -102,13 +102,13 @@ insert into messages (id, shop_id, customer_id, direction, channel, text, image_
 -- Pickups: tomorrow 10:00 Malaysia time (inside lead_time_days = 1).
 insert into orders (id, shop_id, customer_id, pickup_at, payment_method, status, pay_status, source_message_id, changed) values
   ('f0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000004',
-   ((current_date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'transfer', 'open', 'paid',   'e0000000-0000-4000-8000-000000000001', false),
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'transfer', 'open', 'paid',   'e0000000-0000-4000-8000-000000000001', false),
   ('f0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001',
-   ((current_date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'cod',      'open', 'unpaid', 'e0000000-0000-4000-8000-000000000005', false),
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'cod',      'open', 'unpaid', 'e0000000-0000-4000-8000-000000000005', false),
   ('f0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001',
-   ((current_date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'cod',      'cancelled', 'unpaid', 'e0000000-0000-4000-8000-000000000007', false),
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'cod',      'cancelled', 'unpaid', 'e0000000-0000-4000-8000-000000000007', false),
   ('f0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000002',
-   ((current_date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'transfer', 'open', 'check',  'e0000000-0000-4000-8000-000000000009', true);
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '10:00') at time zone 'Asia/Kuala_Lumpur', 'transfer', 'open', 'check',  'e0000000-0000-4000-8000-000000000009', true);
 
 insert into order_lines (order_id, item_id, qty, unit_price) values
   ('f0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000002', 2, 10.00),  -- Dina lapis ×2
@@ -166,11 +166,11 @@ insert into messages (id, shop_id, customer_id, direction, channel, text, image_
 
 insert into orders (id, shop_id, customer_id, pickup_at, payment_method, status, pay_status, source_message_id, changed) values
   ('f0000000-0000-4000-8000-000000000051', 'a0000000-0000-4000-8000-000000000051', 'd0000000-0000-4000-8000-000000000051',
-   ((current_date + 1) + time '18:00') at time zone 'Asia/Kuala_Lumpur', 'cod', 'open',      'unpaid', 'e0000000-0000-4000-8000-000000000051', false),
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '18:00') at time zone 'Asia/Kuala_Lumpur', 'cod', 'open',      'unpaid', 'e0000000-0000-4000-8000-000000000051', false),
   ('f0000000-0000-4000-8000-000000000052', 'a0000000-0000-4000-8000-000000000051', 'd0000000-0000-4000-8000-000000000052',
-   ((current_date + 1) + time '18:00') at time zone 'Asia/Kuala_Lumpur', 'cod', 'open',      'unpaid', 'e0000000-0000-4000-8000-000000000053', false),
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '18:00') at time zone 'Asia/Kuala_Lumpur', 'cod', 'open',      'unpaid', 'e0000000-0000-4000-8000-000000000053', false),
   ('f0000000-0000-4000-8000-000000000053', 'a0000000-0000-4000-8000-000000000051', 'd0000000-0000-4000-8000-000000000053',
-   ((current_date + 1) + time '18:00') at time zone 'Asia/Kuala_Lumpur', 'cod', 'cancelled', 'unpaid', 'e0000000-0000-4000-8000-000000000055', false);
+   (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '18:00') at time zone 'Asia/Kuala_Lumpur', 'cod', 'cancelled', 'unpaid', 'e0000000-0000-4000-8000-000000000055', false);
 
 insert into order_lines (order_id, item_id, qty, unit_price) values
   ('f0000000-0000-4000-8000-000000000051', 'b0000000-0000-4000-8000-000000000051', 1, 25.00),  -- Farah kemeja biru
