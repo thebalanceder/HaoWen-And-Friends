@@ -1,0 +1,17 @@
+{
+  "message": {
+    "sender": "Ben",
+    "text": "sis sorry, seri muka tu tukar jadi 3 boleh?",
+    "sent_at": "2026-12-01T21:02:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "change",
+    "lines": [{ "item": "seri muka", "qty": 3 }],
+    "pickup": null,
+    "payment_method": null,
+    "change": { "op": "set_qty", "target": { "item": "seri muka", "pickup": null } },
+    "confidence": 0.88,
+    "draft": "Boleh Ben, seri muka ditukar jadi 3 kotak ya."
+  }
+}
