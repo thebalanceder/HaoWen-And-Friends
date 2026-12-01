@@ -19,7 +19,7 @@
       { "name": "Kentang",       "need": 0.3,  "in_pantry": 0,   "short": 0.3,  "buy": 1, "buy_unit": "kg" },
       { "name": "Minyak",        "need": 0.05, "in_pantry": 1,   "short": 0,    "buy": 0, "buy_unit": "L" }
     ],
-    "shopping_spend": 9.85,
+    "shopping_spend": 9.95,
     "revenue": 88.00,
     "cost": 15.95,
     "profit": 72.05,

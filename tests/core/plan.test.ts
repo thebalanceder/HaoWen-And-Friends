@@ -60,8 +60,8 @@ describe("dayPlan — Kuih Kak Ani (made to order)", () => {
   it("shopping list = recipes − pantry, rounded up to whole buy units", () => {
     const toBuy = e.ingredients.filter((i) => i.buy > 0);
     expect(byName(plan.shopping, (s) => [s.need, s.buy_unit])).toEqual(byName(toBuy, (i) => [i.buy, i.buy_unit]));
-    // 1 santan 3.20 + 1 pandan 1.75 + 2 telur 1.00 + 1 kentang 4.00 (fixture's 9.85 is a typo)
-    expect(plan.shopping.reduce((s, x) => s + x.cost, 0)).toBeCloseTo(9.95, 2);
+    // 1 santan 3.20 + 1 pandan 1.75 + 2 telur × 0.50 + 1 kentang 4.00
+    expect(plan.shopping.reduce((s, x) => s + x.cost, 0)).toBeCloseTo(e.shopping_spend, 2);
   });
 
   it("revenue, cost, profit", () => {

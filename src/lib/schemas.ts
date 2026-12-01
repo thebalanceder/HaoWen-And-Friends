@@ -116,7 +116,7 @@ export const ShopConfig = z.object({
 });
 export type ShopConfig = z.infer<typeof ShopConfig>;
 
-/** dayPlan(shopId, date) output (P07a). made_to_order fills make/shopping; sell_from_stock fills stock. */
+/** dayPlan(db, shopId, date) output (P07a). made_to_order fills make/shopping; sell_from_stock fills stock. */
 export const PlanResult = z.object({
   date: z.string().date(),
   make: z.array(z.object({ item_id: id, name: z.string(), unit: z.string(), qty: z.number().int().nonnegative() })),
