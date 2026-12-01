@@ -27,13 +27,13 @@
 
 ---
 
-**Before `install` (human):** make sure `git config user.email` is your own GitHub account's email and is listed in `.github/allowed-authors.txt` (ask the lead if not).
+**Before `install` (human):** make sure `git config user.email` is an email added to your GitHub account, and your GitHub username is listed in `.github/allowed-authors.txt` (ask the lead if not).
 
 ---
 **Agent: when the user says "install", do steps 1–10 in order. Keep a ✓/✗ list with one-line notes; you need it for step 7. Don't stop on a ✗ that isn't marked STOP; note it and carry on.**
 
 1. **Repo + GitHub (STOP if it fails).** Run `git remote -v` and `gh repo view --json nameWithOwner`. It must be `thebalanceder/HaoWen-And-Friends`, and `AGENTS.md`, `docs/slices/` and `setup-packs/` must exist after `git pull` (if not, STOP: the lead must push the team kit first). If `gh` isn't installed or signed in, tell the user: "In ILMUcode, say: *Connect to GitHub using the device-code flow, not gh auth login*" (that also sets up `gh`), or install GitHub CLI and run `gh auth login --web`. Wait, then re-check.
-2. **Identity.** `mkdir -p .builder` and write `.builder/me.md` containing `I am B4 (Try demo, setup, release, Antigravity). Slice: docs/slices/B4-demo-setup.md`. Confirm `.builder/` is in `.gitignore`. Check `git config user.email` appears in `.github/allowed-authors.txt`; if not, ✗ and tell the user to ask the lead.
+2. **Identity.** `mkdir -p .builder` and write `.builder/me.md` containing `I am B4 (Try demo, setup, release, Antigravity). Slice: docs/slices/B4-demo-setup.md`. Confirm `.builder/` is in `.gitignore`. Check your GitHub username (`gh api user --jq .login`) appears in `.github/allowed-authors.txt`; if not, ✗ and tell the user to ask the lead.
 3. **Team rules + no AI attribution.** Antigravity may not load `AGENTS.md` on its own. Create a workspace rule (Customizations → Rules → Workspace, or the file `.agents/rules/team.md`) that says: "Always follow AGENTS.md and docs/COORDINATION.md. Never add Co-Authored-By, 'Generated with', or any AI name to commits, PRs or comments." Add `.agents/` to `.git/info/exclude` (local ignore) so it isn't committed. Never let the agent commit with its own identity.
 4. **Skills.** Install with the `skills` CLI for Antigravity:
    ```

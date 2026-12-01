@@ -1,7 +1,7 @@
-# One email per line: the git user.email each builder commits with.
-# Check yours with: git config user.email
-# GitHub's web merge committer is always allowed.
-B1-email@example.com
-B2-email@example.com
-B3-email@example.com
-B4-email@example.com
+# One GitHub username per line (case-insensitive). The guard check maps each commit to a
+# GitHub account through its git user.email, so that email must be added to your GitHub account.
+# GitHub's web merge committer (web-flow) is always allowed.
+koo-29
+chww04
+TEE123754
+thebalanceder

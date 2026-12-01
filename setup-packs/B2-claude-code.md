@@ -27,13 +27,13 @@
 
 ---
 
-**Before `install` (human):** make sure `git config user.email` is your own GitHub account's email and is listed in `.github/allowed-authors.txt` (ask the lead if not).
+**Before `install` (human):** make sure `git config user.email` is an email added to your GitHub account, and your GitHub username is listed in `.github/allowed-authors.txt` (ask the lead if not).
 
 ---
 **Agent: when the user says "install", do steps 1–10 in order. Keep a ✓/✗ list with one-line notes; you need it for step 7. Don't stop on a ✗ that isn't marked STOP; note it and carry on.**
 
 1. **Repo + GitHub (STOP if it fails).** Run `git remote -v` and `gh repo view --json nameWithOwner`. It must be `thebalanceder/HaoWen-And-Friends`, and `AGENTS.md`, `docs/slices/` and `setup-packs/` must exist after `git pull` (if not, STOP: the lead must push the team kit first). If `gh` isn't signed in, tell the user: "In ILMUcode, say: *Connect to GitHub using the device-code flow, not gh auth login*", or run `gh auth login --web` themselves. Wait, then re-check.
-2. **Identity.** `mkdir -p .builder` and write `.builder/me.md` containing `I am B2 (Seller app UI, Claude Code). Slice: docs/slices/B2-app-ui.md`. Confirm `.builder/` is in `.gitignore`. Check `git config user.email` appears in `.github/allowed-authors.txt`; if not, ✗ and tell the user to ask the lead.
+2. **Identity.** `mkdir -p .builder` and write `.builder/me.md` containing `I am B2 (Seller app UI, Claude Code). Slice: docs/slices/B2-app-ui.md`. Confirm `.builder/` is in `.gitignore`. Check your GitHub username (`gh api user --jq .login`) appears in `.github/allowed-authors.txt`; if not, ✗ and tell the user to ask the lead.
 3. **No AI attribution.** Confirm the repo's `.claude/settings.json` has `"attribution": {"commit": "", "pr": ""}` and `"includeCoAuthoredBy": false`. Also add the same two keys to the user's `~/.claude/settings.json` (merge; keep everything else). From now on never add `Co-Authored-By` or "Generated with" to any commit, PR or comment.
 4. **Skills.** Run, one at a time, and note each result:
    ```

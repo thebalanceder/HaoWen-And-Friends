@@ -10,7 +10,7 @@
 Everyone also uses **ILMUcode** to commit, push and open PRs (prompt is in their workflow page), so ILMU usage shows in every PR.
 
 ## Lead: one-time setup (≈15 min, before anyone installs)
-1. Put each builder's `git config user.email` in `.github/allowed-authors.txt` (one per line).
+1. Put each builder's GitHub username in `.github/allowed-authors.txt` (one per line). Each builder's `git config user.email` must be an email added to their GitHub account.
 2. Push this folder as the first commit to `main` from your own account. No AI trailer in the message.
 3. Add the other three as collaborators (repo Settings → Collaborators, role Write).
 4. From the repo root: `bash scripts/bootstrap-github.sh` (labels + pinned Team board, issue #1).
