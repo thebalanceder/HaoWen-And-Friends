@@ -1,6 +1,6 @@
 // processMessage: the main seam. Store the message, one ILMU call, zod, then deterministic rules in orders.ts.
 import { AiInvalid, AiPaused, callJson } from "./ilmu";
-import { applyAi, asksOrderStatus, complaint, finishMessage, loadItems, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
+import { applyAi, asksOrderStatus, complaint, finishMessage, loadItems, namesOtherCustomer, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
 function noDb(): Db {
@@ -37,10 +37,10 @@ async function buildPrompt(q: Query, shopId: string, customerId: string, m: Norm
     `This customer's open orders: ${JSON.stringify(
       orders.map((o) => ({ pickup_day: o.day, pickup_time: o.time, status: o.status, pay_status: o.pay_status,
         lines: o.lines.map((l) => ({ item: names.get(l.item_id), qty: l.qty })) })))}`,
-    "A question about the customer's own order: use the status and pay_status above only, never guess them.",
     "label: order = new order; change = edits an open order (set change.op and change.target item and/or pickup day); cancel = cancels one.",
     `lines: for a change with op set_qty give the NEW total qty ("tukar jadi 3" -> qty 3); for add_item, the qty added.`,
-    "question, payment, complaint, thanks or anything else that is not an order/change/cancel: use that label, leave lines empty and change null.",
+    "complaint = unhappy about an order already received or past (missing, short, wrong, late, bad), e.g. \"semalam kurang 1 kotak\": never a change.",
+    "question, payment, complaint, or other (thanks, ok, greetings, anything else) when it is not an order/change/cancel: use that label, leave lines empty and change null.",
     "A clear cancel or change when the customer has one open order is certain: confidence 0.9.",
     "pickup: ISO time with +08:00 offset on one of the dates above, or null if the customer gave no day. For op set_pickup always set pickup. Unsure -> lower confidence.",
     `draft: a short reply in the seller's tone, without prices. Tone examples: ${JSON.stringify(shop?.tone_examples ?? [])}`,
@@ -70,7 +70,9 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
   };
   const out = await db.transaction(async (tx) => {
     if (ai.label === "complaint") return finish(tx, await complaint(tx, shopId, customerId, messageId));
-    const o = await applyAi(tx, shopId, customerId, messageId, ai);
+    if (await namesOtherCustomer(tx, shopId, customerId, m.text))
+      return finish(tx, { status: "needs_review", order_id: null, reason: "other_customer", candidate_order_ids: [] });
+    const o = await applyAi(tx, shopId, customerId, messageId, ai, undefined, m.text);
     // own-order question: the reply is the DB status text, not the AI's wording
     const status = o.status === "processed" && ai.label === "question" && asksOrderStatus(m.text);
     return finish(tx, status ? { ...o, draft: await statusReply(tx, shopId, customerId) } : o);

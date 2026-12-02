@@ -28,7 +28,7 @@ let db: PGlite;
 const ids = (s: { id: string }[]) => s.map((x) => x.id);
 async function send(shop: string, sender: string, lines: { item: string; qty: number }[], pickup: string | null = SAT) {
   vi.mocked(callJson).mockResolvedValueOnce({ ...base.ai, lines, pickup });
-  const r = ProcessResult.parse(await processMessage(shop, { ...base.message, sender }, db));
+  const r = ProcessResult.parse(await processMessage(shop, { ...base.message, sender, text: `nak ${lines.map((l) => l.item).join(", ")}` }, db));
   const d = (await db.query<{ text: string; status: string }>(`select text, status from messages where reply_to = $1`, [r.message_id])).rows[0];
   return { r, d };
 }

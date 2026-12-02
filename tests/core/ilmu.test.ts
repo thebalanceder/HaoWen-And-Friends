@@ -27,6 +27,12 @@ describe("callJson", () => {
     expect(create.mock.calls[0][0].model).toBe(MODELS.text);
   });
 
+  it('reads a "null" string as null (eval M07/M10: "payment_method":"null")', async () => {
+    const S = z.object({ label: z.string(), pay: z.enum(["cod"]).nullable() });
+    create.mockResolvedValueOnce(reply('{"label":"change","pay":"null"}'));
+    await expect(callJson("hi", S)).resolves.toEqual({ label: "change", pay: null });
+  });
+
   it("uses the image model and sends images as image_url parts", async () => {
     create.mockResolvedValueOnce(reply('{"label":"payment","qty":1}'));
     await callJson("slip", Schema, ["data:image/png;base64,AAA"]);
