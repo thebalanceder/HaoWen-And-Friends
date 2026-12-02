@@ -29,15 +29,18 @@ export function matchItem(items: Item[], name: string): Item | undefined {
   return items.find((i) => norm(i.name) === n || i.aliases.some((a) => norm(a) === n));
 }
 
-/** Change-target rule: one open order -> it; several -> the only one matching the item and/or day; else candidates. */
+/** Change-target rule: one open order -> it; several -> the only one matching the item and/or day
+ *  (or, if none match both, the only one with the item); else candidates. */
 export function pickTarget(
   orders: OpenOrder[], hint: { itemId: string | null; day: string | null },
 ): { id: string } | { candidates: string[] } {
   if (orders.length === 1) return { id: orders[0].id };
-  const hit = orders.filter(
-    (o) => (!hint.itemId || o.lines.some((l) => l.item_id === hint.itemId)) && (!hint.day || o.day === hint.day),
-  );
+  const hasItem = (o: OpenOrder) => !hint.itemId || o.lines.some((l) => l.item_id === hint.itemId);
+  const hit = orders.filter((o) => hasItem(o) && (!hint.day || o.day === hint.day));
   if (hit.length === 1 && (hint.itemId || hint.day)) return { id: hit[0].id };
+  // the model's day can be slightly off: trust the item alone when exactly one order has it (no ±1-day guessing)
+  const byItem = hint.itemId && !hit.length ? orders.filter(hasItem) : [];
+  if (byItem.length === 1) return { id: byItem[0].id };
   return { candidates: (hit.length ? hit : orders).map((o) => o.id) };
 }
 
