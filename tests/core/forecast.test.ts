@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { stockForecast, type StockRow } from "../../src/lib/forecast";
+import { salesForecast, stockForecast, type StockRow } from "../../src/lib/forecast";
 
 const SUPABASE_STUB = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -69,6 +69,47 @@ describe("stockForecast — Kuih Kak Ani (made to order, ingredients via recipes
     expect(f["Gula"]).toMatchObject({ booked: 0.2, on_hand: 0.8, days_left: 56, restock: 0 });
     expect(f["Tepung gandum"]).toMatchObject({ on_hand: 0.3, days_left: 21, restock: 0 });
     expect(f["Minyak"]).toMatchObject({ on_hand: 0.95, days_left: 266, restock: 0 });
+  });
+});
+
+describe("salesForecast — seed (no history yet)", () => {
+  it("< 1 week of history → booked revenue only, estimate: false", async () => {
+    const f = await salesForecast(db, KAK_ANI);
+    expect(f.estimate).toBe(false);
+    expect(f.days).toHaveLength(7);
+    expect(f.days.every((d) => d.walk_in === 0)).toBe(true);
+    // tomorrow: lapis 2×10 + karipap 8 + seri muka (2+3)×12 = 88; cancelled karipap left out
+    // cost (recipe): 2×1.50 + 2.20 + 5×2.15 = 15.95
+    expect(f.days[1]).toMatchObject({ booked: 88, walk_in: 0, revenue: 88, cost: 15.95, profit: 72.05 });
+    expect(f.days[0]).toMatchObject({ booked: 0, revenue: 0, profit: 0 });
+  });
+
+  it("sell-from-stock shop uses buy-in cost", async () => {
+    const f = await salesForecast(db, AYU, 3);
+    expect(f.days).toHaveLength(3);
+    // kemeja 25 + sarung 18 + slack 30 = 73; cost 10 + 6 + 12 = 28; Hana's cancelled bawal left out
+    expect(f.days[1]).toMatchObject({ booked: 73, revenue: 73, cost: 28, profit: 45 });
+  });
+});
+
+describe("salesForecast — with history", () => {
+  it("walk-in = same-weekday 4-week average above what is booked; profit at the historic margin", async () => {
+    const lapis = "b0000000-0000-4000-8000-000000000002";
+    const DINA = "d0000000-0000-4000-8000-000000000004";
+    const day = (n: number) => `(((now() at time zone 'Asia/Kuala_Lumpur')::date + ${n}) + time '10:00') at time zone 'Asia/Kuala_Lumpur'`;
+    await db.exec(`
+      insert into orders (id, shop_id, customer_id, status, pickup_at) values
+        ('f0000000-0000-4000-8000-000000000096', '${KAK_ANI}', '${DINA}', 'done', ${day(-6)}),
+        ('f0000000-0000-4000-8000-000000000097', '${KAK_ANI}', '${DINA}', 'done', ${day(-27)});
+      insert into order_lines (order_id, item_id, qty, unit_price) values
+        ('f0000000-0000-4000-8000-000000000096', '${lapis}', 40, 10),
+        ('f0000000-0000-4000-8000-000000000097', '${lapis}', 8, 10);`);
+    const f = await salesForecast(db, KAK_ANI);
+    expect(f.estimate).toBe(true);
+    // tomorrow's weekday: days -6 (400) and -27 (80) of 4 weeks → avg 120; 88 booked → 32 walk-in
+    // lapis margin (10 − 1.50) / 10 = 0.85 → walk-in profit 27.20; total 72.05 + 27.20
+    expect(f.days[1]).toMatchObject({ booked: 88, walk_in: 32, revenue: 120, profit: 99.25 });
+    expect(f.days[2]).toMatchObject({ walk_in: 0, revenue: 0 }); // no sales on that weekday
   });
 });
 
