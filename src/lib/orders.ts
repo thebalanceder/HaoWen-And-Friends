@@ -11,7 +11,7 @@ export type Db = Query & { transaction<T>(fn: (tx: Query) => Promise<T>): Promis
 export type Item = { id: string; name: string; aliases: string[]; unit: string; stock_qty: number | null };
 export type OpenOrder = {
   id: string; day: string | null; lines: { item_id: string; qty: number }[];
-  time?: string | null; status?: string; pay_status?: string;
+  time?: string | null; status: string; pay_status: string;
 };
 export type Outcome = {
   status: "processed" | "needs_review";
@@ -63,7 +63,7 @@ export async function openOrders(q: Query, shopId: string, customerId: string): 
 
 /** Is this question about the customer's own order? shortcut: keyword match, upgrade to an AI flag if real chats miss it. */
 export const asksOrderStatus = (text: string | null | undefined) =>
-  /\b(order|oder|pesanan|tempahan|status)\b|dah siap|siap (ke|tak|belum)|bila (boleh )?(ambil|siap)/i.test(text ?? "");
+  /\b(order|oder|pesanan|tempahan)\s+(saya|sy|aku|i|kami)\b|\bmy order\b|dah siap|siap (ke|tak|belum)/i.test(text ?? "");
 
 const MS_DAYS = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"];
 const STATUS: Record<string, string> = {
@@ -82,7 +82,7 @@ export async function statusReply(q: Query, shopId: string, customerId: string):
   return orders.map((o) => {
     const what = o.lines.map((l) => `${names.get(l.item_id) ?? "item"} x${l.qty}`).join(", ");
     const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day} ${o.time}` : "hari belum ditetapkan / day not set";
-    return `Order ${what}, ambil ${when}: ${STATUS[o.status!] ?? o.status}, ${PAY[o.pay_status!] ?? o.pay_status}.`;
+    return `Order ${what}, ambil ${when}: ${STATUS[o.status] ?? o.status}, ${PAY[o.pay_status] ?? o.pay_status}.`;
   }).join("\n");
 }
 

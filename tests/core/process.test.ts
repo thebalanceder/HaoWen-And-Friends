@@ -223,6 +223,21 @@ describe("processMessage", () => {
     expect(draft).not.toContain("esok");
   });
 
+  it("new buyer asking a price with the word 'order' keeps the AI draft (P23)", async () => {
+    const f = fx("question.json"); // Chloe has no orders
+    vi.mocked(callJson).mockResolvedValueOnce(f.ai);
+    const res = await processMessage(KUIH, { ...f.message, text: "nak order, berapa harga kuih lapis?" }, db);
+    expect(await draftOf(res.message_id)).toBe(f.ai.draft);
+  });
+
+  it("returning customer with an open order asking the menu keeps the AI draft (P23)", async () => {
+    const f = fx("order-status.json"); // Aina has an open order
+    const ai = { ...f.ai, draft: "Hari ni ada karipap dan seri muka." };
+    vi.mocked(callJson).mockResolvedValueOnce(ai);
+    const res = await processMessage(KUIH, { ...f.message, text: "ada kuih apa hari ni?" }, db);
+    expect(await draftOf(res.message_id)).toBe(ai.draft);
+  });
+
   it("a menu question keeps the AI draft (not an order status question)", async () => {
     const res = await run(KUIH, "question.json");
     expect(await draftOf(res.message_id)).toBe(fx("question.json").ai.draft);
