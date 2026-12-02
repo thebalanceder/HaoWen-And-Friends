@@ -24,6 +24,7 @@ export type Outcome = {
 
 const LIVE = `status in ('open', 'over_capacity')`; // orders that still hold stock and can be changed
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+const wordsOf = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Calendar day in Malaysia time (UTC+8, no DST). */
 const myDay = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 10);
 
@@ -84,6 +85,16 @@ export async function statusReply(q: Query, shopId: string, customerId: string):
     const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day} ${o.time}` : "hari belum ditetapkan / day not set";
     return `Order ${what}, ambil ${when}: ${STATUS[o.status] ?? o.status}, ${PAY[o.pay_status] ?? o.pay_status}.`;
   }).join("\n");
+}
+
+/** Does the text name another customer of this shop? Their orders are private, so the seller decides. */
+export async function namesOtherCustomer(q: Query, shopId: string, customerId: string, text: string | null | undefined) {
+  const said = new Set(wordsOf(text ?? ""));
+  if (!said.size) return false;
+  const others = (await q.query<{ display_name: string }>(
+    `select display_name from customers where shop_id = $1 and id <> $2`, [shopId, customerId])).rows;
+  // shortcut: whole-word name match, names under 3 letters ignored; upgrade if real names collide with chat words
+  return others.some((c) => { const w = wordsOf(c.display_name); return w.join("").length >= 3 && w.every((x) => said.has(x)); });
 }
 
 /** Fixed apology: never the AI's wording, so it can never promise a refund or money. */
@@ -186,7 +197,7 @@ function shortOfStock(items: Item[], want: Map<string, number>, holds: Map<strin
 /** Apply a validated AI result to the customer's orders. Run inside one transaction.
  *  `targetId`: a change/cancel goes to this order (the seller picked it) instead of `pickTarget`. */
 export async function applyAi(
-  q: Query, shopId: string, customerId: string, messageId: string, ai: AiResult, targetId?: string,
+  q: Query, shopId: string, customerId: string, messageId: string, ai: AiResult, targetId?: string, text?: string | null,
 ): Promise<Outcome> {
   const done = (order_id: string | null): Outcome => ({ status: "processed", order_id, reason: null, candidate_order_ids: [] });
   const review = (reason: string, extra: Partial<Outcome> = {}): Outcome =>
@@ -215,6 +226,10 @@ export async function applyAi(
   const unknown = ai.lines.map((l) => l.item).filter((n) => !matchItem(items, n));
   if (unknown.length) return sorry("unknown_item", unknown);
   const lines = ai.lines.map((l) => ({ item: matchItem(items, l.item)!, qty: l.qty }));
+  // the model can map an off-menu item onto a menu one ("bahulu" -> Kuih lapis): a new order's items must be in the text
+  const said = new Set(wordsOf(text ?? ""));
+  const named = (i: Item) => [i.name, ...i.aliases].some((a) => wordsOf(a).every((w) => said.has(w)));
+  if (ai.label === "order" && text && lines.some((l) => !named(l.item))) return review("unknown_item");
 
   if (ai.label === "order") {
     if (!lines.length) return review("no_items");

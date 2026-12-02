@@ -199,7 +199,8 @@ end $$;
 
 -- ── clone_demo_shop (P03, for B4's Try demo) ────────────────────────────────────
 -- Copies every demo template shop (is_demo, no owner) with all its rows to user_id,
--- expiring in 24h. Timestamps shift by the template's age so "tomorrow" stays tomorrow.
+-- expiring in 24h. Timestamps shift by the template's age so "tomorrow" stays tomorrow;
+-- pickups shift by whole MYT days only, so a 10:00 pickup stays 10:00.
 -- Returns the new shop ids. A signed-in user may clone only for themself.
 create function clone_demo_shop(user_id uuid) returns setof uuid
   language plpgsql security definer set search_path = public as $$
@@ -207,6 +208,7 @@ declare
   salt text := gen_random_uuid()::text;  -- fresh ids on every call
   src record;
   d interval;
+  days int;  -- template age in whole Asia/Kuala_Lumpur calendar days
 begin
   if auth.uid() is not null and auth.uid() <> user_id then
     raise exception 'clone_demo_shop: can only clone for yourself';
@@ -214,6 +216,7 @@ begin
 
   for src in select * from shops where is_demo and owner_user_id is null order by name loop
     d := now() - src.created_at;
+    days := (now() at time zone 'Asia/Kuala_Lumpur')::date - (src.created_at at time zone 'Asia/Kuala_Lumpur')::date;
 
     insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples,
                        unanswered_hours, lead_time_days, telegram_enabled, expires_at, created_at)
@@ -247,7 +250,8 @@ begin
 
     insert into orders (id, shop_id, customer_id, pickup_at, payment_method, status, pay_status, source_message_id, changed, created_at)
     select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, md5(customer_id::text || salt)::uuid,
-           pickup_at + d, payment_method, status, pay_status, md5(source_message_id::text || salt)::uuid, changed, created_at + d
+           ((pickup_at at time zone 'Asia/Kuala_Lumpur') + make_interval(days => days)) at time zone 'Asia/Kuala_Lumpur',
+           payment_method, status, pay_status, md5(source_message_id::text || salt)::uuid, changed, created_at + d
     from orders where shop_id = src.id;
 
     insert into order_lines (order_id, item_id, qty, unit_price)
