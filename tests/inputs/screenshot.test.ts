@@ -119,4 +119,15 @@ describe("importScreenshot", () => {
     const res = await importScreenshot(KUIH, IMAGE, db, { date: "2026-12-01" });
     expect(res[0]).toMatchObject({ status: "ai_paused", review_reason: "rate_limit" });
   });
+
+  it("two sender-less screenshots go to two customers, never a shared 'unknown'", async () => {
+    vi.mocked(callJson)
+      .mockRejectedValueOnce(new AiPaused("rate_limit"))
+      .mockResolvedValueOnce({ contact: null, bubbles: [{ side: "left", text: "nak 2", time: "9:01 pm", clear: false }] });
+    const a = await importScreenshot(KUIH, IMAGE, db, { date: "2026-12-01" });
+    const b = await importScreenshot(KUIH, IMAGE, db, { date: "2026-12-01" });
+    const ids = [a[0].message_id, b[0].message_id];
+    expect(await count(`select count(distinct customer_id) as n from messages where id = any($1::uuid[])`, [ids])).toBe(2);
+    expect(await count(`select count(*) as n from customers where display_name = 'unknown'`)).toBe(0);
+  });
 });

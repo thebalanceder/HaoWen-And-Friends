@@ -1,5 +1,6 @@
 // P10: WhatsApp screenshot import. Flash reads the bubbles; plain TS decides which become messages.
 // Only left-side (customer) bubbles go to processMessage; right-side (seller) bubbles are never stored.
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { AiInvalid, AiPaused, callJson } from "./ilmu";
 import { finishMessage, saveIncoming, type Db } from "./orders";
@@ -74,6 +75,8 @@ const review = (message_id: string, status: "needs_review" | "ai_paused", reason
 
 /** Read one screenshot and run each customer bubble through processMessage, in order. image: URL or data URL. */
 export async function importScreenshot(shopId: string, image: string, db: Db, opts: ScreenshotOptions): Promise<ProcessResult[]> {
+  // no sender and no readable header: a per-import customer, never the shared "unknown" one
+  const fallback = `screenshot ${randomUUID().slice(0, 8)}`;
   let read: ScreenshotRead;
   try {
     read = await callJson(PROMPT, ScreenshotRead, [image]);
@@ -82,13 +85,13 @@ export async function importScreenshot(shopId: string, image: string, db: Db, op
     // keep the screenshot itself so the seller can retry or read it by hand
     const status = e instanceof AiPaused ? "ai_paused" : "needs_review";
     const reason = e instanceof AiPaused ? e.reason : "invalid_ai_output";
-    const { messageId } = await saveIncoming(db, shopId, { sender: opts.sender, image, sent_at: new Date().toISOString(), channel: "screenshot" });
+    const { messageId } = await saveIncoming(db, shopId, { sender: opts.sender?.trim() || fallback, image, sent_at: new Date().toISOString(), channel: "screenshot" });
     await finishMessage(db, messageId, status, null, { reason, candidate_order_ids: [] });
     return [review(messageId, status, reason)];
   }
 
   const out: ProcessResult[] = [];
-  for (const { msg, unclear } of screenshotMessages(read, opts)) {
+  for (const { msg, unclear } of screenshotMessages(read, { ...opts, sender: opts.sender?.trim() || read.contact?.trim() || fallback })) {
     if (!unclear) {
       out.push(await processMessage(shopId, msg, db));
       continue;
