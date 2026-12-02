@@ -1,5 +1,6 @@
 // F13 activity log + Undo. The log is append-only: undo writes a NEW `undo` row that restores the
 // entity's `before` snapshot; rows are never updated or deleted. A sent message can't be undone.
+import { applyCapacity } from "./capacity";
 import { held, moveStock, OutOfStock, type Db, type Query } from "./orders";
 
 export type Activity = {
@@ -51,7 +52,7 @@ export async function undo(db: Db, activityId: number): Promise<number> {
       // undoing order_created: the order is cancelled (kept, never deleted)
       await tx.query(`update orders set status = 'cancelled' where id = $1`, [id]);
     } else {
-      // shortcut: restoring an older change overwrites later ones and doesn't re-check capacity
+      // shortcut: restoring an older change overwrites later ones
       await tx.query(`
         update orders o set pickup_at = b.pickup_at, payment_method = b.payment_method, status = b.status,
           pay_status = b.pay_status, changed = b.changed
@@ -66,6 +67,7 @@ export async function undo(db: Db, activityId: number): Promise<number> {
     await moveStock(tx, id, holds).catch((e) => {
       throw e instanceof OutOfStock ? new Error(`not enough stock to undo (${e.names.join(", ")})`) : e;
     });
+    await applyCapacity(tx, id); // the restored day may be full now: flips open <-> over_capacity
     // the unique index on `undoes` also refuses a concurrent second undo of the same row
     return logActivity(tx, { shopId: row.shop_id, actor: "seller", kind: "undo", entity: "orders", entityId: id,
       before: current, after: await orderSnapshot(tx, id), undoes: activityId });

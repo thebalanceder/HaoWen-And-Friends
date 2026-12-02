@@ -56,6 +56,13 @@ describe("guarded stock (#42)", () => {
 });
 
 describe("undo", () => {
+  it("undo back onto a full day leaves the order over_capacity (#48)", async () => {
+    const id = await changeOrder("order_changed", AINA_ORDER, `update orders set pickup_at = '2027-01-09T10:00:00+08:00' where id = '${AINA_ORDER}'`);
+    await db.query(`update items set daily_capacity = 1 where id = $1`, [SERI_MUKA]); // its old day is now full
+    await undo(db, id);
+    expect(await one(`select status from orders where id = $1`, [AINA_ORDER])).toEqual({ status: "over_capacity" });
+  });
+
   it("C60 undo a cancel: order back to open, new undo row, original kept", async () => {
     const id = await changeOrder("order_cancelled", AINA_ORDER, `update orders set status = 'cancelled' where id = '${AINA_ORDER}'`);
     const undoId = await undo(db, id);
