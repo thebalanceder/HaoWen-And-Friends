@@ -13,6 +13,7 @@ import { AutoRefresh } from "../inbox/AutoRefresh";
 import { day, pickup, rm, when } from "../inbox/format";
 import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
+import { DraftReply } from "./DraftReply";
 import { PickOrder } from "./PickOrder";
 import { loadTonight, planDate, type ApproveItem, type LookItem, type Tonight } from "./tonight";
 
@@ -147,7 +148,7 @@ function ApproveCard({ item, lang }: { item: ApproveItem; lang: Lang }) {
         meta={item.question ? <span className="break-words">{t(lang, "tonight.replying_to")} “{item.question}”</span> : undefined}
         aside={item.simulated ? <SimChip lang={lang} /> : <StatusChip kind="message" value="draft" lang={lang} />}
       />
-      <Bubble draft>{item.text}</Bubble>
+      <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} lang={lang} />
       <ThreadLink customerId={item.customerId} name={item.customer} lang={lang} />
     </Card>
   );
