@@ -1,6 +1,6 @@
 // processMessage: the main seam. Store the message, one ILMU call, zod, then deterministic rules in orders.ts.
 import { AiInvalid, AiPaused, callJson } from "./ilmu";
-import { applyAi, finishMessage, loadItems, openOrders, saveIncoming, type Db, type Query } from "./orders";
+import { applyAi, finishMessage, loadItems, openOrders, OutOfStock, saveIncoming, type Db, type Outcome, type Query } from "./orders";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
 function noDb(): Db {
@@ -62,11 +62,16 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
     return { message_id: messageId, status, ai: null, order_id: null, review_reason: reason, candidate_order_ids: [] };
   }
 
-  const out = await db.transaction(async (tx) => {
-    const o = await applyAi(tx, shopId, customerId, messageId, ai);
-    await finishMessage(tx, messageId, o.status, o.draft ? { ...ai, draft: o.draft } : ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });
+  const finish = async (q: Query, o: Outcome) => {
+    await finishMessage(q, messageId, o.status, o.draft ? { ...ai, draft: o.draft } : ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });
     return o;
-  });
+  };
+  const out = await db.transaction(async (tx) => finish(tx, await applyAi(tx, shopId, customerId, messageId, ai)))
+    .catch((e) => {
+      // a concurrent order took the stock after the fast check: the order write rolled back, the seller decides
+      if (!(e instanceof OutOfStock)) throw e;
+      return finish(db, { status: "needs_review", order_id: null, reason: "not_enough_stock", candidate_order_ids: [], items: e.names });
+    });
   return {
     message_id: messageId,
     status: out.status,

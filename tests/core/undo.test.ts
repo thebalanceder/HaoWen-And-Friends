@@ -2,10 +2,12 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { moveStock, OutOfStock } from "@/lib/orders";
 import { logActivity, orderSnapshot, undo } from "@/lib/undo";
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
 const AINA_ORDER = "f0000000-0000-4000-8000-000000000002"; // open, seri muka x2
+const SERI_MUKA = "b0000000-0000-4000-8000-000000000001";
 
 const SUPABASE_STUB = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
@@ -32,6 +34,26 @@ beforeEach(async () => {
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
 }, 60_000);
 afterEach(async () => { await db?.close(); });
+
+describe("guarded stock (#42)", () => {
+  const stock = async () => Number((await one(`select stock_qty from items where id = $1`, [SERI_MUKA])).stock_qty);
+
+  it("moveStock refuses a hold larger than what is left and leaves stock untouched", async () => {
+    await db.query(`update items set stock_qty = 1 where id = $1`, [SERI_MUKA]);
+    const err = await moveStock(db, AINA_ORDER, new Map()).catch((e) => e); // takes 2 out of 1
+    expect(err).toBeInstanceOf(OutOfStock);
+    expect(err.names).toEqual(["Seri muka"]);
+    expect(await stock()).toBe(1);
+  });
+
+  it("an undo that would oversell is refused and rolled back", async () => {
+    await db.query(`update items set stock_qty = 0 where id = $1`, [SERI_MUKA]);
+    const id = await changeOrder("order_changed", AINA_ORDER, `update order_lines set qty = 1 where order_id = '${AINA_ORDER}'`);
+    await expect(undo(db, id)).rejects.toThrow(/not enough stock to undo/);
+    expect(await lines(AINA_ORDER)).toEqual([1]);
+    expect(await stock()).toBe(0);
+  });
+});
 
 describe("undo", () => {
   it("C60 undo a cancel: order back to open, new undo row, original kept", async () => {
