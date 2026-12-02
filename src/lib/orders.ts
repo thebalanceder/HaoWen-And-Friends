@@ -156,7 +156,8 @@ export async function held(q: Query, orderId: string): Promise<Map<string, numbe
 
 /** Thrown when a stock-tracked item has less left than an order write needs; the caller's transaction rolls back. */
 export class OutOfStock extends Error {
-  constructor(public names: string[]) { super(`not enough stock: ${names.join(", ")}`); }
+  names: string[];
+  constructor(names: string[]) { super(`not enough stock: ${names.join(", ")}`); this.names = names; }
 }
 
 /** Take the order's new holding out of stock_qty and give back what it held before (`before` from `held`).
