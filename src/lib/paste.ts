@@ -7,7 +7,7 @@ export type PastedMessage = {
 };
 
 // iOS: "[1/12, 9:01 pm] Aina: hi" or "[1/12/26, 9:01:05 PM] Aina: hi"; Android: "1/12/26, 9:01 pm - Aina: hi".
-// P11's export parser has its own copy of this prefix regex; merge them once both have landed.
+// Deliberately separate from chatExport's HEAD: pasted stamps may lack a year and we keep the raw stamp.
 const PREFIX =
   /^(?:\[(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?,? \d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\.?)?)\]|(\d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\.?)?) -) ([^:]+?): (.*)$/i;
 
