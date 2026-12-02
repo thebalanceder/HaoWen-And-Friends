@@ -5,7 +5,7 @@ You own the data model and the brain: scaffold, ILMU client, schema, `processMes
 Full spec: [../spec/SPEC.md](../spec/SPEC.md). Schema: [../spec/04-Backend-Schema.md](../spec/04-Backend-Schema.md). Rules: [../../AGENTS.md](../../AGENTS.md).
 
 ## Files you own
-`package.json`, lockfile, `tsconfig.json`, `next.config.*`, `vitest.config.*`, `supabase/**`, `src/lib/{schemas,db,ilmu,process,orders,plan,undo,capacity}.ts`, `scripts/eval.ts`, `tests/core/**`, `tests/fixtures/ilmu/**`, `docs/build-log/B1.md`.
+`package.json`, lockfile, `tsconfig.json`, `next.config.*`, `vitest.config.*`, `supabase/**`, `src/lib/{schemas,db,ilmu,process,orders,plan,undo,capacity,suggest,forecast}.ts`, `scripts/eval.ts`, `tests/core/**`, `tests/fixtures/ilmu/**`, `docs/build-log/B1.md`.
 
 ## Tickets (in order)
 
@@ -24,6 +24,23 @@ Full spec: [../spec/SPEC.md](../spec/SPEC.md). Schema: [../spec/04-Backend-Schem
 - **P07a Plan + profit maths.** `dayPlan(shopId, date)` in `src/lib/plan.ts`: make totals within lead time, shopping list = recipes − pantry, or reserved/left/restock; revenue, cost, profit. (B2 renders it.)
   Done-check: seed numbers match hand-worked totals for both shops.
 - **Extras:** P18 activity log + Undo, P19 capacity.
+
+## Agent gaps (after P19; cut from the bottom)
+
+These close the gaps between the "agents" we pitch and what the code does. The owner still approves every reply; none of these send anything on their own. B1 ships the function and a test; B2 renders it.
+
+- **P23 Order status replies (order agent).** When a customer asks about their own order ("dah siap?", "order saya bila?"), `processMessage` passes that customer's live orders (items, pickup, `status`, `pay_status`) into the prompt, so the draft answers with the real status. Status text comes from the DB, not the AI.
+  Done-check: seam test: question + 1 open unpaid order → draft names the pickup day and "belum bayar"; question with no orders → draft asks for the name/order; fixture added to `tests/fixtures/ilmu/`.
+- **P24 Suggest another item (customer service + ads agent).** New `src/lib/suggest.ts`: `suggestItems(q, shopId, customerId, exclude)` returns up to 2 active, in-stock, not-full items, ranked by this customer's past orders first, then the shop's best sellers this week. Used in two places: (a) out of stock / over capacity / unknown item → the draft offers the suggestion instead of only "sorry"; (b) a new-order confirmation may add one "nak tambah X?" line for a repeat customer. Prices come from the DB.
+  Done-check: unit tests: out-of-stock item → suggests an in-stock item the customer bought before; never suggests an excluded, inactive, out-of-stock or full item; new customer → best seller; sorry-full draft now names an alternative.
+- **P25 Complaint handling.** A `complaint` always goes to `needs_review` (never auto-drafted as routine), linked to the customer's latest order (`candidate_order_ids`), with an apology draft that does not promise a refund. Logged in `activity_log` as `complaint_received`.
+  Done-check: seam test: complaint → `needs_review`, order linked, draft contains no refund/money promise.
+- **P26 Stock forecast (inventory agent).** New `src/lib/forecast.ts`: `stockForecast(q, shopId, days = 7)` → per item: average daily units out (done + live orders over the last 14 days), booked units for the next `days`, days until it runs out, and a suggested restock qty to cover `days` + `low_stock_at`. Made-to-order shops get the same for ingredients via recipes. Inflow is what the seller restocks in Settings; we do not predict supplier deliveries.
+  Done-check: unit test with hand-worked seed numbers for both shops; an item with no sales → no run-out date, not a divide-by-zero.
+- **P27 Sales forecast (sales agent).** In `src/lib/forecast.ts`: `salesForecast(q, shopId, days = 7)` → per day: booked revenue (open orders, prices from DB) + expected walk-in revenue (average of the same weekday over the last 4 weeks), plus profit using the `plan.ts` cost maths. Labelled as an estimate in the data, not a promise.
+  Done-check: unit test against hand-worked seed numbers; a shop with < 1 week of history returns booked revenue only and `estimate: false`.
+
+Files added to what you own: `src/lib/suggest.ts`, `src/lib/forecast.ts`.
 
 ## You serve others
 B2 needs `dayPlan`, order queries. B3 needs `NormalizedMessage`, `processMessage`, `callJson`. B4 needs `ShopConfig`, the seed, and a `cloneDemoShop(userId)` SQL function (add it in P03). Answer `to:b1` issues first thing every session.
