@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OrderFixes } from "@/app/(app)/orders/fix";
 import { loadTonight, pickOrder, planDate } from "@/app/(app)/tonight/tonight";
 import { tomorrowMY } from "@/lib/demo";
-import type { Db } from "@/lib/orders";
+import type { Db, Outcome } from "@/lib/orders";
 import expected from "../fixtures/seed-expected.json";
 
 const TOMORROW = () => tomorrowMY(new Date()); // seed pickups are tomorrow, Malaysia time
@@ -107,15 +107,17 @@ describe("Tonight: to approve", () => {
 });
 
 /** Stands in for B1's order functions; records each call. */
-function stubFixes(fail?: Error) {
+function stubFixes(fail?: Error, outcome: Outcome = DONE) {
   const calls: string[][] = [];
   const run = (name: string) => async (_db: Db, ...args: string[]) => {
     calls.push([name, ...args]);
     if (fail) throw fail;
+    return outcome;
   };
   const fixes: OrderFixes = { resolveChange: run("resolveChange"), cancelOrder: run("cancelOrder"), markDone: run("markDone") };
   return { fixes, calls };
 }
+const DONE: Outcome = { status: "processed", order_id: null, reason: null, candidate_order_ids: [] };
 
 describe("Tonight: one tap picks the order", () => {
   it("tapping a candidate asks B1 to apply the change to that order", async () => {
@@ -143,11 +145,22 @@ describe("Tonight: one tap picks the order", () => {
     expect(calls).toEqual([]);
   });
 
-  it("until B1's functions land the tap says not ready; other errors say failed", async () => {
+  it("if B1 says it still needs a look (e.g. short of stock) the tap says so; errors say failed", async () => {
     const id = await ambiguousChange();
-    expect(await pickOrder(db, KUIH, id, AINA_KARIPAP)).toEqual({ ok: false, error: "not_ready" });
+    const short: Outcome = { status: "needs_review", order_id: null, reason: "not_enough_stock", candidate_order_ids: [AINA_KARIPAP] };
+    expect(await pickOrder(db, KUIH, id, AINA_KARIPAP, stubFixes(undefined, short).fixes))
+      .toEqual({ ok: false, error: "needs_look" });
     expect(await pickOrder(db, KUIH, id, AINA_KARIPAP, stubFixes(new Error("boom")).fixes))
       .toEqual({ ok: false, error: "failed" });
+  });
+
+  it("with B1's real functions, one tap resolves the ambiguous change", async () => {
+    const id = await ambiguousChange();
+    expect(await pickOrder(db, KUIH, id, AINA_SERI_MUKA)).toEqual({ ok: true });
+    const lines = (await db.query<{ qty: number }>(`select qty from order_lines where order_id = $1`, [AINA_SERI_MUKA])).rows;
+    expect(lines.map((l) => l.qty)).toEqual([3]);
+    const { look } = await loadTonight(db, KUIH, TOMORROW());
+    expect(look.map((l) => l.messageId)).not.toContain(id);
   });
 });
 
