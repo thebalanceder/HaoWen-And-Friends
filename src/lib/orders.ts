@@ -9,7 +9,10 @@ export type Query = { query<T = any>(sql: string, params?: unknown[]): Promise<{
 export type Db = Query & { transaction<T>(fn: (tx: Query) => Promise<T>): Promise<T> };
 
 export type Item = { id: string; name: string; aliases: string[]; unit: string; stock_qty: number | null };
-export type OpenOrder = { id: string; day: string | null; lines: { item_id: string; qty: number }[] };
+export type OpenOrder = {
+  id: string; day: string | null; lines: { item_id: string; qty: number }[];
+  time?: string | null; status: string; pay_status: string;
+};
 export type Outcome = {
   status: "processed" | "needs_review";
   order_id: string | null;
@@ -52,9 +55,35 @@ export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
 export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
   return (await q.query<OpenOrder>(`
     select o.id, to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as day,
+           to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI') as time, o.status, o.pay_status,
            coalesce((select json_agg(json_build_object('item_id', l.item_id, 'qty', l.qty)) from order_lines l where l.order_id = o.id), '[]') as lines
     from orders o where o.shop_id = $1 and o.customer_id = $2 and o.${LIVE} order by o.created_at`,
     [shopId, customerId])).rows;
+}
+
+/** Is this question about the customer's own order? shortcut: keyword match, upgrade to an AI flag if real chats miss it. */
+export const asksOrderStatus = (text: string | null | undefined) =>
+  /\b(order|oder|pesanan|tempahan)\s+(saya|sy|aku|i|kami)\b|\bmy order\b|dah siap|siap (ke|tak|belum)/i.test(text ?? "");
+
+const MS_DAYS = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"];
+const STATUS: Record<string, string> = {
+  open: "dalam senarai / confirmed", over_capacity: "menunggu pengesahan kedai / waiting for the shop to confirm",
+};
+const PAY: Record<string, string> = {
+  unpaid: "belum bayar / not paid yet", paid: "sudah bayar / paid", check: "bayaran sedang disemak / payment being checked",
+};
+
+/** Status reply built only from DB rows (items, pickup, status, pay_status), never from the AI. */
+export async function statusReply(q: Query, shopId: string, customerId: string): Promise<string> {
+  const orders = await openOrders(q, shopId, customerId);
+  if (!orders.length)
+    return "Boleh bagi nama dan order yang dibuat? Kami tak jumpa order terbuka. / Could you share your name and order? We couldn't find an open order.";
+  const names = new Map((await loadItems(q, shopId)).map((i) => [i.id, i.name]));
+  return orders.map((o) => {
+    const what = o.lines.map((l) => `${names.get(l.item_id) ?? "item"} x${l.qty}`).join(", ");
+    const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day} ${o.time}` : "hari belum ditetapkan / day not set";
+    return `Order ${what}, ambil ${when}: ${STATUS[o.status] ?? o.status}, ${PAY[o.pay_status] ?? o.pay_status}.`;
+  }).join("\n");
 }
 
 /** Resolve (or create) the customer and store the incoming message as `new`. */
