@@ -1,0 +1,17 @@
+{
+  "message": {
+    "sender": "Chloe",
+    "text": "Hi kak, order saya bila siap ye?",
+    "sent_at": "2026-12-01T16:20:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "question",
+    "lines": [],
+    "pickup": null,
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.9,
+    "draft": "Hi Chloe! Order awak siap esok."
+  }
+}

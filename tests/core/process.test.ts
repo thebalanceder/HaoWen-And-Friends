@@ -195,4 +195,36 @@ describe("processMessage", () => {
     expect(res).toMatchObject({ status: "processed", order_id: first.order_id });
     expect(await left("Kemeja putih (L)")).toBe(0);
   });
+
+  const draftOf = async (messageId: string | null) =>
+    (await one<{ text: string }>(`select text from messages where reply_to = $1 and status = 'draft'`, [messageId]))?.text;
+
+  it("order status question, 1 open unpaid order: draft names the pickup day and 'belum bayar' from the DB (P23)", async () => {
+    const res = await run(KUIH, "order-status.json"); // Aina: open, cod, unpaid, pickup tomorrow 10:00
+    expect(res.status).toBe("processed");
+    const prompt = vi.mocked(callJson).mock.calls[0][0] as string;
+    expect(prompt).toContain(`"status":"open"`);
+    expect(prompt).toContain(`"pay_status":"unpaid"`);
+    const { day } = (await one<{ day: string }>(
+      `select to_char(pickup_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as day from orders where id = $1`, [AINA_ORDER]))!;
+    const ms = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"][new Date(`${day}T00:00:00Z`).getUTCDay()];
+    const draft = await draftOf(res.message_id);
+    expect(draft).toContain(ms);
+    expect(draft).toContain(day);
+    expect(draft).toContain("belum bayar");
+    expect(draft).not.toContain("dah siap"); // the AI's made-up status is not used
+  });
+
+  it("order status question, no orders: draft asks for the name/order (P23)", async () => {
+    const res = await run(KUIH, "order-status-none.json"); // Chloe has no orders
+    expect(res.status).toBe("processed");
+    const draft = await draftOf(res.message_id);
+    expect(draft).toMatch(/nama/i);
+    expect(draft).not.toContain("esok");
+  });
+
+  it("a menu question keeps the AI draft (not an order status question)", async () => {
+    const res = await run(KUIH, "question.json");
+    expect(await draftOf(res.message_id)).toBe(fx("question.json").ai.draft);
+  });
 });

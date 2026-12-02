@@ -1,0 +1,17 @@
+{
+  "message": {
+    "sender": "Aina",
+    "text": "Kak, order saya dah siap? Bila boleh ambil?",
+    "sent_at": "2026-12-01T16:10:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "question",
+    "lines": [],
+    "pickup": null,
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.9,
+    "draft": "Hi Aina! Order awak dah siap, boleh ambil hari ini."
+  }
+}

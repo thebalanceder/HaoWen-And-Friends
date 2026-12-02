@@ -1,6 +1,6 @@
 // processMessage: the main seam. Store the message, one ILMU call, zod, then deterministic rules in orders.ts.
 import { AiInvalid, AiPaused, callJson } from "./ilmu";
-import { applyAi, finishMessage, loadItems, openOrders, OutOfStock, saveIncoming, type Db, type Outcome, type Query } from "./orders";
+import { applyAi, asksOrderStatus, finishMessage, loadItems, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
 function noDb(): Db {
@@ -35,7 +35,9 @@ async function buildPrompt(q: Query, shopId: string, customerId: string, m: Norm
       items.map((i) => ({ name: i.name, aliases: i.aliases, unit: i.unit })))}`,
     `qty is counted in the item's unit: convert pieces to units (unit "10 pcs" and "20 biji" -> qty 2). A vague amount ("sikit", "banyak") -> confidence 0.5.`,
     `This customer's open orders: ${JSON.stringify(
-      orders.map((o) => ({ pickup_day: o.day, lines: o.lines.map((l) => ({ item: names.get(l.item_id), qty: l.qty })) })))}`,
+      orders.map((o) => ({ pickup_day: o.day, pickup_time: o.time, status: o.status, pay_status: o.pay_status,
+        lines: o.lines.map((l) => ({ item: names.get(l.item_id), qty: l.qty })) })))}`,
+    "A question about the customer's own order: use the status and pay_status above only, never guess them.",
     "label: order = new order; change = edits an open order (set change.op and change.target item and/or pickup day); cancel = cancels one.",
     `lines: for a change with op set_qty give the NEW total qty ("tukar jadi 3" -> qty 3); for add_item, the qty added.`,
     "question, payment, complaint, thanks or anything else that is not an order/change/cancel: use that label, leave lines empty and change null.",
@@ -66,7 +68,12 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
     await finishMessage(q, messageId, o.status, o.draft ? { ...ai, draft: o.draft } : ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });
     return o;
   };
-  const out = await db.transaction(async (tx) => finish(tx, await applyAi(tx, shopId, customerId, messageId, ai)))
+  const out = await db.transaction(async (tx) => {
+    const o = await applyAi(tx, shopId, customerId, messageId, ai);
+    // own-order question: the reply is the DB status text, not the AI's wording
+    const status = o.status === "processed" && ai.label === "question" && asksOrderStatus(m.text);
+    return finish(tx, status ? { ...o, draft: await statusReply(tx, shopId, customerId) } : o);
+  })
     .catch((e) => {
       // a concurrent order took the stock after the fast check: the order write rolled back, the seller decides
       if (!(e instanceof OutOfStock)) throw e;
