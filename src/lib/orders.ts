@@ -189,8 +189,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     const repeat = (await q.query(`select 1 from orders where customer_id = $1 and id <> $2 and status <> 'cancelled' limit 1`,
       [customerId, id])).rows.length;
     const [add] = repeat && ai.draft ? await suggestItems(q, shopId, customerId, [...want.keys()], ai.pickup) : [];
-    return add ? { ...done(id), draft: `${ai.draft}
-Nak tambah ${add.name} (RM${add.price.toFixed(2)})? / Add ${add.name}?` } : done(id);
+    return add ? { ...done(id), draft: `${ai.draft}\nNak tambah ${add.name} (RM${add.price.toFixed(2)})? / Add ${add.name}?` } : done(id);
   }
 
   // change / cancel: find the target order deterministically
