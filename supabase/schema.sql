@@ -266,3 +266,41 @@ end $$;
 
 revoke execute on function clone_demo_shop(uuid) from public, anon;
 grant execute on function clone_demo_shop(uuid) to authenticated, service_role;
+
+-- ── reset_demo + cleanup_expired_demos (P09 Try demo) ──────────────────────────
+-- orders/payments/order_lines point at items, customers and messages without cascade, so they go first.
+create function delete_shops(ids uuid[]) returns int
+  language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  delete from payments where shop_id = any(ids);
+  delete from orders where shop_id = any(ids);  -- order_lines cascade
+  delete from shops where id = any(ids);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function delete_shops(uuid[]) from public, anon, authenticated;
+
+-- Reset: drop the caller's demo copies (all rows cascade) and clone fresh ones. Returns the new shop ids.
+create function reset_demo(user_id uuid) returns setof uuid
+  language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and auth.uid() <> user_id then
+    raise exception 'reset_demo: only for yourself';
+  end if;
+  perform delete_shops(array(select id from shops where is_demo and owner_user_id = user_id));
+  return query select clone_demo_shop(user_id);
+end $$;
+
+revoke execute on function reset_demo(uuid) from public, anon;
+grant execute on function reset_demo(uuid) to authenticated, service_role;
+
+-- Cleanup: delete demo copies past expires_at (templates have no owner and no expiry). Returns how many.
+-- Run by the /api/demo/cleanup cron and on every new demo start.
+create function cleanup_expired_demos() returns int
+  language sql security definer set search_path = public as $$
+  select delete_shops(array(select id from shops where is_demo and owner_user_id is not null and expires_at < now()))
+$$;
+
+revoke execute on function cleanup_expired_demos() from public, anon, authenticated;
+grant execute on function cleanup_expired_demos() to service_role;
