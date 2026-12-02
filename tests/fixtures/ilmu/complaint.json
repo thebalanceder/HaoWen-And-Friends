@@ -1,0 +1,17 @@
+{
+  "message": {
+    "sender": "Aina",
+    "text": "Kak, seri muka semalam kurang 1 kotak 😡",
+    "sent_at": "2026-12-01T18:20:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "complaint",
+    "lines": [],
+    "pickup": null,
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.9,
+    "draft": "Maaf Aina! Kami refund RM12 ye, nanti pulang duit."
+  }
+}

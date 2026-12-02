@@ -1,6 +1,6 @@
 // processMessage: the main seam. Store the message, one ILMU call, zod, then deterministic rules in orders.ts.
 import { AiInvalid, AiPaused, callJson } from "./ilmu";
-import { applyAi, asksOrderStatus, finishMessage, loadItems, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
+import { applyAi, asksOrderStatus, complaint, finishMessage, loadItems, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
 function noDb(): Db {
@@ -69,6 +69,7 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
     return o;
   };
   const out = await db.transaction(async (tx) => {
+    if (ai.label === "complaint") return finish(tx, await complaint(tx, shopId, customerId, messageId));
     const o = await applyAi(tx, shopId, customerId, messageId, ai);
     // own-order question: the reply is the DB status text, not the AI's wording
     const status = o.status === "processed" && ai.label === "question" && asksOrderStatus(m.text);
