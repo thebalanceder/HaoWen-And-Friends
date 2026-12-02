@@ -26,6 +26,7 @@ export async function applyCapacity(q: Query, orderId: string): Promise<{ items:
       and (o2.pickup_at ${KL})::date = (o.pickup_at ${KL})::date
     where o.id = $1 and o.pickup_at is not null
     group by i.id, o.pickup_at order by i.name`, [orderId]);
+  // every row is this one order's pickup day (no pickup → no rows), so rows[0].day is safe
   const items = fullItems(rows);
   await q.query(`update orders set status = $2 where id = $1 and status in ('open', 'over_capacity')`,
     [orderId, items.length ? "over_capacity" : "open"]);
