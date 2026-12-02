@@ -97,7 +97,7 @@ export async function complaint(q: Query, shopId: string, customerId: string, me
     order by created_at desc, pickup_at desc nulls last limit 1`, [shopId, customerId])).rows[0];
   const ids = latest ? [latest.id] : [];
   await q.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
-                 values ($1, 'ai', 'complaint_received', 'messages', $2, null, $3::jsonb)`,
+                 values ($1, 'ai', 'complaint_received', 'messages', $2, null, $3::text::jsonb)`,
     [shopId, messageId, JSON.stringify({ candidate_order_ids: ids })]);
   return { status: "needs_review", order_id: null, reason: "complaint", candidate_order_ids: ids, draft: COMPLAINT_REPLY };
 }
@@ -121,7 +121,7 @@ export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessag
 export async function finishMessage(
   q: Query, messageId: string, status: string, ai: AiResult | null, json: Record<string, unknown>,
 ) {
-  await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::jsonb where id = $1`,
+  await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::text::jsonb where id = $1`,
     [messageId, status, ai?.label ?? null, ai ? "ai" : null, JSON.stringify(json)]);
   // a complaint needs a look but still gets its fixed apology draft (sent only on the seller's tap)
   if ((status === "processed" || ai?.label === "complaint") && ai?.draft) await addDraft(q, messageId, ai.draft);
@@ -140,7 +140,7 @@ const snapshot = async (q: Query, orderId: string) =>
   (await q.query<{ s: unknown }>(`select ${SNAPSHOT("$1")} as s`, [orderId])).rows[0].s;
 const log = (q: Query, shopId: string, kind: string, orderId: string, before: unknown) =>
   q.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
-           values ($1, 'ai', $2, 'orders', $3, $4::jsonb, ${SNAPSHOT("$3")})`,
+           values ($1, 'ai', $2, 'orders', $3, $4::text::jsonb, ${SNAPSHOT("$3")})`,
     [shopId, kind, orderId, before === null ? null : JSON.stringify(before)]);
 
 // Stock: items.stock_qty is what is LEFT after live orders (seed meaning, and dayPlan reads it so).

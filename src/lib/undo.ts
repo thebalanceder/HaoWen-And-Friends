@@ -20,7 +20,7 @@ const json = (v: unknown) => (v === null || v === undefined ? null : JSON.string
 export async function logActivity(q: Query, a: Activity): Promise<number> {
   const r = await q.query<{ id: number }>(`
     insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after, undoes)
-    values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8) returning id`,
+    values ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb, $8) returning id`,
     [a.shopId, a.actor, a.kind, a.entity, a.entityId, json(a.before), json(a.after), a.undoes ?? null]);
   return Number(r.rows[0].id);
 }
@@ -56,11 +56,11 @@ export async function undo(db: Db, activityId: number): Promise<number> {
       await tx.query(`
         update orders o set pickup_at = b.pickup_at, payment_method = b.payment_method, status = b.status,
           pay_status = b.pay_status, changed = b.changed
-        from jsonb_populate_record(null::orders, $2::jsonb) b where o.id = $1`, [id, JSON.stringify(row.before)]);
+        from jsonb_populate_record(null::orders, $2::text::jsonb) b where o.id = $1`, [id, JSON.stringify(row.before)]);
       await tx.query(`delete from order_lines where order_id = $1`, [id]);
       await tx.query(`
         insert into order_lines (order_id, item_id, qty, unit_price)
-        select $1, item_id, qty, unit_price from jsonb_populate_recordset(null::order_lines, $2::jsonb)`,
+        select $1, item_id, qty, unit_price from jsonb_populate_recordset(null::order_lines, $2::text::jsonb)`,
         [id, JSON.stringify(row.before.lines ?? [])]);
     }
     // stock_qty is what's left, so it follows the restored lines/status
