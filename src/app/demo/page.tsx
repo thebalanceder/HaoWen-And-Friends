@@ -1,6 +1,8 @@
 "use client";
 // P09 Try demo: a private copy of both seed shops per visitor, a fake phone on the left, Tonight + inbox on the right.
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
 import type { PlanResult } from "@/lib/schemas";
 
 type Shop = { id: string; name: string; business_type: string; expires_at: string };
@@ -104,15 +106,15 @@ export default function DemoPage() {
           <select id="shop" className="rounded border px-2 py-1" value={shopId ?? ""} onChange={(e) => setShopId(e.target.value)} disabled={!!busy}>
             {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <button onClick={paste} disabled={disabled} className="rounded bg-emerald-700 px-3 py-1 text-white disabled:opacity-50">Paste sample chats</button>
-          <button onClick={reset} disabled={!!busy || !shops.length} className="rounded border px-3 py-1 disabled:opacity-50">Reset demo</button>
+          <Button onClick={paste} disabled={disabled}>Paste sample chats</Button>
+          <Button variant="secondary" onClick={reset} disabled={!!busy || !shops.length}>Reset demo</Button>
           <span role="status" className="text-sm text-neutral-600">{busy}</span>
         </div>
         {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
         <p className="text-xs text-neutral-500">Your private copy, deleted 24 hours after you start. Nothing here reaches a real customer.</p>
 
         {state && plan && (
-          <article className="rounded-lg border p-4">
+          <Card>
             <h2 className="text-lg font-semibold">Tonight · for {state.date}</h2>
             <p className="text-sm">Revenue {rm(plan.revenue)} · Cost {rm(plan.cost)} · Profit {rm(plan.profit)}</p>
             {plan.make.length > 0 && (
@@ -127,11 +129,11 @@ export default function DemoPage() {
               <><h3 className="mt-3 font-medium">Stock</h3>
                 <ul className="text-sm">{plan.stock.map((s) => <li key={s.item_id}>{s.name}: {s.reserved} reserved, {s.left} left{s.restock ? " · restock" : ""}</li>)}</ul></>
             )}
-          </article>
+          </Card>
         )}
 
         {state && (
-          <article className="rounded-lg border p-4">
+          <Card>
             <h2 className="text-lg font-semibold">
               Inbox <span className="text-sm font-normal text-neutral-500">({state.messageCount} messages; simulated ones not counted)</span>
             </h2>
@@ -147,7 +149,7 @@ export default function DemoPage() {
                 </li>
               ))}
             </ul>
-          </article>
+          </Card>
         )}
       </section>
     </main>
