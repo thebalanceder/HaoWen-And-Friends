@@ -187,6 +187,16 @@ create policy own on order_lines for all
   using (is_shop_owner((select shop_id from orders where id = order_id)))
   with check (is_shop_owner((select shop_id from orders where id = order_id)));
 
+-- Realtime (#59): Inbox subscribes to new messages; RLS above still filters rows.
+-- Guarded: idempotent, and skipped where the publication doesn't exist (PGlite tests).
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables
+                     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'messages') then
+    alter publication supabase_realtime add table messages;
+  end if;
+end $$;
+
 -- ── clone_demo_shop (P03, for B4's Try demo) ────────────────────────────────────
 -- Copies every demo template shop (is_demo, no owner) with all its rows to user_id,
 -- expiring in 24h. Timestamps shift by the template's age so "tomorrow" stays tomorrow.
