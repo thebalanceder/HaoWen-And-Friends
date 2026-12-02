@@ -9,7 +9,7 @@ Full spec: [../spec/SPEC.md](../spec/SPEC.md). Rules: [../../AGENTS.md](../../AG
 
 ## Tickets (in order)
 
-- **P09 Try demo.** Anonymous sign-in; each visitor gets a private copy of both demo shops (B1's `cloneDemoShop`, `expires_at` +24 h) and a shop switcher. Fake phone on the left (messages labelled "simulated", never counted). Paste sample chats + Reset demo buttons. Scheduled cleanup. Build the phone + layout on mock data today; wire it once P03 lands.
+- **P09 Try demo.** **Taken by B1 (#35).** Anonymous sign-in; each visitor gets a private copy of both demo shops (B1's `cloneDemoShop`, `expires_at` +24 h) and a shop switcher. Fake phone on the left (messages labelled "simulated", never counted). Paste sample chats + Reset demo buttons. Scheduled cleanup. Build the phone + layout on mock data today; wire it once P03 lands.
   Done-check: two private windows see only their own data; loads < 10 s on the live URL; Paste sample chats fills Tonight; Reset restores the seed.
 - **P12 Setup by chatting + Settings.** First-run chat (BM or English) with a live draft card; price-list photo → items; tone from 3 past replies; business type. Nothing saved until Save. Settings forms edit the same `ShopConfig`.
   Done-check: new shop set up by chat in < 5 min; nothing in DB before Save; Settings edits show in the plan.
