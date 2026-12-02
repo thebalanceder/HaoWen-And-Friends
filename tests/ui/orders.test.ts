@@ -72,6 +72,7 @@ function stubFixes() {
   const calls: string[][] = [];
   const run = (name: string) => async (_db: Db, ...args: string[]) => {
     calls.push([name, ...args]);
+    return { status: "processed" as const, order_id: null, reason: null, candidate_order_ids: [] };
   };
   const fixes: OrderFixes = { resolveChange: run("resolveChange"), cancelOrder: run("cancelOrder"), markDone: run("markDone") };
   return { fixes, calls };
@@ -93,7 +94,12 @@ describe("Orders: cancel and mark done", () => {
     expect(calls).toEqual([]);
   });
 
-  it("until B1's functions land the buttons say not ready", async () => {
-    expect(await fixOrder(db, KUIH, AINA, "cancel")).toEqual({ ok: false, error: "not_ready" });
+  it("with B1's real functions, cancel and collected change the order", async () => {
+    expect(await fixOrder(db, KUIH, AINA, "cancel")).toEqual({ ok: true });
+    expect(await fixOrder(db, KUIH, DINA, "done")).toEqual({ ok: true });
+    const { live, closed } = await loadOrders(db, KUIH);
+    expect(live.map((o) => o.id)).toEqual([BEN]);
+    expect(closed.map((o) => [o.id, o.status]).sort()).toEqual(
+      [[DINA, "done"], [AINA, "cancelled"], [AINA_KARIPAP, "cancelled"]].sort());
   });
 });

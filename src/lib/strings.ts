@@ -162,7 +162,7 @@ const dict = {
   "orders.mark_done": { ms: "Dah ambil", en: "Collected" },
   "orders.cancel": { ms: "Batal", en: "Cancel" },
   "orders.cancel_confirm": { ms: "Ya, batal", en: "Yes, cancel" },
-  "fix.not_ready": { ms: "Belum boleh buat di sini lagi.", en: "Can't do this here yet." },
+  "fix.needs_look": { ms: "Masih perlu semak. Buka mesej untuk lihat sebabnya.", en: "Still needs a look. Open the messages to see why." },
   "fix.refused": { ms: "Tempahan ini dah berubah. Muat semula.", en: "This order has changed. Reload." },
   "fix.failed": { ms: "Tak jadi. Cuba lagi.", en: "That didn't work. Try again." },
 
