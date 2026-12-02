@@ -72,7 +72,7 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
     if (ai.label === "complaint") return finish(tx, await complaint(tx, shopId, customerId, messageId));
     if (await namesOtherCustomer(tx, shopId, customerId, m.text))
       return finish(tx, { status: "needs_review", order_id: null, reason: "other_customer", candidate_order_ids: [] });
-    const o = await applyAi(tx, shopId, customerId, messageId, ai, m.text);
+    const o = await applyAi(tx, shopId, customerId, messageId, ai, undefined, m.text);
     // own-order question: the reply is the DB status text, not the AI's wording
     const status = o.status === "processed" && ai.label === "question" && asksOrderStatus(m.text);
     return finish(tx, status ? { ...o, draft: await statusReply(tx, shopId, customerId) } : o);

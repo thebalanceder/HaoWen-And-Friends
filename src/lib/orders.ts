@@ -194,9 +194,10 @@ function shortOfStock(items: Item[], want: Map<string, number>, holds: Map<strin
     .map((i) => i.name);
 }
 
-/** Apply a validated AI result to the customer's orders. Run inside one transaction. */
+/** Apply a validated AI result to the customer's orders. Run inside one transaction.
+ *  `targetId`: a change/cancel goes to this order (the seller picked it) instead of `pickTarget`. */
 export async function applyAi(
-  q: Query, shopId: string, customerId: string, messageId: string, ai: AiResult, text?: string | null,
+  q: Query, shopId: string, customerId: string, messageId: string, ai: AiResult, targetId?: string, text?: string | null,
 ): Promise<Outcome> {
   const done = (order_id: string | null): Outcome => ({ status: "processed", order_id, reason: null, candidate_order_ids: [] });
   const review = (reason: string, extra: Partial<Outcome> = {}): Outcome =>
@@ -262,7 +263,8 @@ export async function applyAi(
   if (hintName && !hintItem) return sorry("unknown_item", [hintName]);
   const hintPickup = ai.change?.target.pickup ?? null;
   const orders = await openOrders(q, shopId, customerId);
-  const t = pickTarget(orders, { itemId: hintItem?.id ?? null, day: hintPickup && myDay(hintPickup) });
+  const t = targetId ? (orders.some((o) => o.id === targetId) ? { id: targetId } : { candidates: [] })
+    : pickTarget(orders, { itemId: hintItem?.id ?? null, day: hintPickup && myDay(hintPickup) });
   if (!("id" in t)) return review(t.candidates.length ? "ambiguous_order" : "no_open_order", { candidate_order_ids: t.candidates });
   const target = orders.find((o) => o.id === t.id)!;
   const before = await snapshot(q, t.id);
