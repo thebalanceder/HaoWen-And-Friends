@@ -1,5 +1,5 @@
 // Seam test for processMessage: real Postgres (PGlite + schema.sql + seed.sql), ILMU replaced by
-// recorded responses in tests/fixtures/ilmu (callJson mocked). Never asserts prompt text.
+// recorded responses in tests/fixtures/ilmu (callJson mocked). Asserts prompt text only for the sent_at-based day list.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -54,6 +54,16 @@ afterEach(async () => {
 });
 
 describe("processMessage", () => {
+  it("resolves today/esok against the message's sent_at, not the server clock (#41)", async () => {
+    const f = fx("new-order.json");
+    vi.mocked(callJson).mockResolvedValueOnce(f.ai);
+    const sent = new Date(Date.now() - 3 * 86400_000).toISOString();
+    await processMessage(KUIH, { ...f.message, sent_at: sent }, db);
+    const prompt = vi.mocked(callJson).mock.calls[0][0] as string;
+    const today = new Date(Date.parse(sent) + 8 * 3600_000).toISOString().slice(0, 10);
+    expect(prompt.match(/(\d{4}-\d{2}-\d{2}) \S+ \(hari ini\/today\)/)?.[1]).toBe(today);
+  });
+
   it("new order: creates an open order with DB prices and stores the message + draft", async () => {
     const res = await run(KUIH, "new-order.json");
     expect(res).toMatchObject({ status: "processed", review_reason: null, candidate_order_ids: [] });
