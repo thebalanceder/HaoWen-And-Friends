@@ -1,0 +1,17 @@
+{
+  "message": {
+    "sender": "Aina",
+    "text": "semalam kurang 1 kotak 😡",
+    "sent_at": "2026-12-01T18:20:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "change",
+    "lines": [{ "item": "seri muka", "qty": 1 }],
+    "pickup": null,
+    "payment_method": null,
+    "change": { "op": "add_item", "target": { "item": "seri muka", "pickup": null } },
+    "confidence": 0.9,
+    "draft": "Baik Aina, tambah 1 kotak seri muka ya."
+  }
+}

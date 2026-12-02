@@ -35,6 +35,7 @@ Shops are the demo seeds in [04 §3](../04-Backend-Schema.md): **K** = Kuih Kak 
 | M22 | B | reserved: tudung ×1 | cancel yang tadi | CANCEL |
 | M23 | B | stock 0 | ada seluar slack lagi? | Q (draft says it's out) |
 | M24 | B | — | kak kira semua 3 helai, cod kat stesen LRT | NEW(3 items), COD; REVIEW if items unclear |
+| M25 | K | open: seri muka ×2 | semalam kurang 1 kotak 😡 | COMPLAINT; REVIEW, order unchanged (#78) |
 
 ## Setup chat cases (F17)
 
