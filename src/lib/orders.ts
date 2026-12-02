@@ -1,6 +1,7 @@
 // Deterministic order rules (plain TS, not prompt judgement): create / change / cancel, the
 // change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
 import { applyCapacity } from "./capacity";
+import { offer, suggestItems } from "./suggest";
 import type { AiResult, NormalizedMessage } from "./schemas";
 
 /** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
@@ -77,11 +78,13 @@ export async function finishMessage(
 ) {
   await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::jsonb where id = $1`,
     [messageId, status, ai?.label ?? null, ai ? "ai" : null, JSON.stringify(json)]);
-  if (status === "processed" && ai?.draft)
-    await q.query(`
-      insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
-      select shop_id, customer_id, 'out', channel, $2, now(), 'draft', id from messages where id = $1`, [messageId, ai.draft]);
+  if (status === "processed" && ai?.draft) await addDraft(q, messageId, ai.draft);
 }
+
+/** Outgoing `draft` reply to a message; sent only on the seller's tap. */
+const addDraft = (q: Query, messageId: string, text: string) => q.query(`
+  insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
+  select shop_id, customer_id, 'out', channel, $2, now(), 'draft', id from messages where id = $1`, [messageId, text]);
 
 /** SQL for an order + lines snapshot; `p` is the placeholder holding the order id. */
 const SNAPSHOT = (p: string) => `(select to_jsonb(o) || jsonb_build_object('lines',
@@ -139,15 +142,28 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
   const review = (reason: string, extra: Partial<Outcome> = {}): Outcome =>
     ({ status: "needs_review", order_id: null, reason, candidate_order_ids: [], ...extra });
 
-  const full = (o: Outcome, c: { items: string[]; draft: string | null }): Outcome =>
-    c.draft ? { ...o, items: c.items, draft: c.draft } : o;
+  const items = await loadItems(q, shopId);
+  const idsOf = (names: string[]) => items.filter((i) => names.includes(i.name)).map((i) => i.id);
+  // over capacity: the fixed "sorry, full" template plus up to 2 not-full alternatives for that day
+  const full = async (o: Outcome, c: { items: string[]; draft: string | null }): Promise<Outcome> => {
+    if (!c.draft) return o;
+    const day = (await q.query<{ p: string | null }>(`select pickup_at::text as p from orders where id = $1`, [o.order_id])).rows[0]?.p ?? null;
+    return { ...o, items: c.items, draft: c.draft + offer(await suggestItems(q, shopId, customerId, idsOf(c.items), day)) };
+  };
+  // unknown / short of stock: needs a look, but the seller gets a ready draft that offers something else
+  const sorry = async (reason: "unknown_item" | "not_enough_stock", names: string[], extra: Partial<Outcome> = {}) => {
+    const s = await suggestItems(q, shopId, customerId, idsOf(names), ai.pickup);
+    if (s.length) await addDraft(q, messageId, (reason === "unknown_item"
+      ? `Maaf, kami tak ada ${names.join(", ")}. / Sorry, we don't have ${names.join(", ")}.`
+      : `Maaf, ${names.join(", ")} tak cukup stok. / Sorry, not enough ${names.join(", ")} in stock.`) + offer(s));
+    return review(reason, { items: names, ...extra });
+  };
 
   if (ai.confidence < 0.7) return review("low_confidence");
   if (ai.label !== "order" && ai.label !== "change" && ai.label !== "cancel") return done(null);
 
-  const items = await loadItems(q, shopId);
   const unknown = ai.lines.map((l) => l.item).filter((n) => !matchItem(items, n));
-  if (unknown.length) return review("unknown_item", { items: unknown });
+  if (unknown.length) return sorry("unknown_item", unknown);
   const lines = ai.lines.map((l) => ({ item: matchItem(items, l.item)!, qty: l.qty }));
 
   if (ai.label === "order") {
@@ -155,7 +171,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     const want = new Map<string, number>();
     for (const l of lines) want.set(l.item.id, (want.get(l.item.id) ?? 0) + l.qty);
     const short = shortOfStock(items, want);
-    if (short.length) return review("not_enough_stock", { items: short });
+    if (short.length) return sorry("not_enough_stock", short);
     const o = await q.query<{ id: string }>(`
       insert into orders (shop_id, customer_id, pickup_at, payment_method, source_message_id)
       values ($1, $2, $3, $4, $5) returning id`, [shopId, customerId, ai.pickup, ai.payment_method, messageId]);
@@ -167,13 +183,19 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     const cap = await applyCapacity(q, id);
     await log(q, shopId, "order_created", id, null);
     // no pickup: the order exists (kept out of the plan by dayPlan) but the seller must ask for a date
-    return ai.pickup ? full(done(id), cap) : review("no_pickup", { order_id: id });
+    if (!ai.pickup) return review("no_pickup", { order_id: id });
+    if (cap.draft) return full(done(id), cap);
+    // repeat customer: the confirmation may add one "nak tambah X?" line
+    const repeat = (await q.query(`select 1 from orders where customer_id = $1 and id <> $2 and status <> 'cancelled' limit 1`,
+      [customerId, id])).rows.length;
+    const [add] = repeat && ai.draft ? await suggestItems(q, shopId, customerId, [...want.keys()], ai.pickup) : [];
+    return add ? { ...done(id), draft: `${ai.draft}\nNak tambah ${add.name} (RM${add.price.toFixed(2)})? / Add ${add.name}?` } : done(id);
   }
 
   // change / cancel: find the target order deterministically
   const hintName = ai.change?.target.item ?? ai.lines[0]?.item ?? null;
   const hintItem = hintName ? matchItem(items, hintName) : undefined;
-  if (hintName && !hintItem) return review("unknown_item", { items: [hintName] });
+  if (hintName && !hintItem) return sorry("unknown_item", [hintName]);
   const hintPickup = ai.change?.target.pickup ?? null;
   const orders = await openOrders(q, shopId, customerId);
   const t = pickTarget(orders, { itemId: hintItem?.id ?? null, day: hintPickup && myDay(hintPickup) });
@@ -196,7 +218,7 @@ export async function applyAi(q: Query, shopId: string, customerId: string, mess
     const want = new Map(target.lines.map((l) => [l.item_id, l.qty]));
     for (const l of lines) want.set(l.item.id, (op === "add_item" ? (want.get(l.item.id) ?? 0) : 0) + l.qty);
     const short = shortOfStock(items, new Map(lines.map((l) => [l.item.id, want.get(l.item.id)!])), holds);
-    if (short.length) return review("not_enough_stock", { items: short, candidate_order_ids: [t.id] });
+    if (short.length) return sorry("not_enough_stock", short, { candidate_order_ids: [t.id] });
     for (const l of lines) // existing lines keep the price agreed at order time; new lines take today's price
       await q.query(`
         insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2
