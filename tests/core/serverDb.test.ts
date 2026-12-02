@@ -42,3 +42,28 @@ describe("pgDb", () => {
     expect((await db.query(`select n from t`)).rows).toEqual([]);
   });
 });
+
+// postgres.js with max: 1 deadlocks when `begin` waits for the connection while plain queries keep
+// queuing on it (paste ran 4 messages in parallel and hung). pgDb must never overlap them.
+describe("pgDb concurrency", () => {
+  it("never runs a plain query while a transaction is open", async () => {
+    let inQuery = 0, inTx = 0, overlaps = 0;
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const conn: Pg = {
+      unsafe: async () => { inQuery++; if (inTx) overlaps++; await tick(); inQuery--; return []; },
+      begin: async (fn) => {
+        inTx++; if (inQuery) overlaps++;
+        try { return await fn({ unsafe: async () => { await tick(); return []; } }); } finally { inTx--; }
+      },
+    };
+    const db = pgDb(conn);
+    const worker = async () => {
+      await db.query(`a`);
+      await tick();
+      await db.transaction(async (tx) => { await tx.query(`b`); await tx.query(`c`); });
+      await db.query(`d`);
+    };
+    await Promise.all([1, 2, 3, 4].map(worker));
+    expect(overlaps).toBe(0);
+  });
+});
