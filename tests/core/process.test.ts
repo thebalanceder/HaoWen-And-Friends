@@ -242,4 +242,17 @@ describe("processMessage", () => {
     const res = await run(KUIH, "question.json");
     expect(await draftOf(res.message_id)).toBe(fx("question.json").ai.draft);
   });
+
+  it("complaint: needs a look, linked to the latest order, apology draft promises no money, logged (P25)", async () => {
+    const res = await run(KUIH, "complaint.json"); // Aina: open seri muka order + an older cancelled one
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "complaint", order_id: null, candidate_order_ids: [AINA_ORDER] });
+    const m = await one<any>(`select status, label, ai_json from messages where id = $1`, [res.message_id]);
+    expect(m).toMatchObject({ status: "needs_review", label: "complaint" });
+    expect(m.ai_json.candidate_order_ids).toEqual([AINA_ORDER]);
+    const draft = await draftOf(res.message_id);
+    expect(draft).toMatch(/maaf/i);
+    expect(draft).not.toMatch(/refund|pulang(kan)? duit|ganti rugi|bayar balik|RM\s?\d|duit|wang|money|compensat/i);
+    expect(await one(`select kind, entity, entity_id from activity_log where kind = 'complaint_received'`))
+      .toEqual({ kind: "complaint_received", entity: "messages", entity_id: res.message_id });
+  });
 });

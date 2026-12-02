@@ -86,6 +86,22 @@ export async function statusReply(q: Query, shopId: string, customerId: string):
   }).join("\n");
 }
 
+/** Fixed apology: never the AI's wording, so it can never promise a refund or money. */
+export const COMPLAINT_REPLY =
+  "Maaf atas masalah ini. Kami akan semak dan hubungi semula secepat mungkin. / Sorry about this. We'll look into it and get back to you soon.";
+
+/** A complaint always needs the seller: link the customer's latest non-cancelled order, log it, fixed apology draft. */
+export async function complaint(q: Query, shopId: string, customerId: string, messageId: string): Promise<Outcome> {
+  const latest = (await q.query<{ id: string }>(`
+    select id from orders where shop_id = $1 and customer_id = $2 and status <> 'cancelled'
+    order by created_at desc, pickup_at desc nulls last limit 1`, [shopId, customerId])).rows[0];
+  const ids = latest ? [latest.id] : [];
+  await q.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
+                 values ($1, 'ai', 'complaint_received', 'messages', $2, null, $3::jsonb)`,
+    [shopId, messageId, JSON.stringify({ candidate_order_ids: ids })]);
+  return { status: "needs_review", order_id: null, reason: "complaint", candidate_order_ids: ids, draft: COMPLAINT_REPLY };
+}
+
 /** Resolve (or create) the customer and store the incoming message as `new`. */
 export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessage) {
   const ref = m.sender ?? "unknown"; // shortcut: sender-less messages share one customer; adapters should always set sender
@@ -107,7 +123,8 @@ export async function finishMessage(
 ) {
   await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::jsonb where id = $1`,
     [messageId, status, ai?.label ?? null, ai ? "ai" : null, JSON.stringify(json)]);
-  if (status === "processed" && ai?.draft) await addDraft(q, messageId, ai.draft);
+  // a complaint needs a look but still gets its fixed apology draft (sent only on the seller's tap)
+  if ((status === "processed" || ai?.label === "complaint") && ai?.draft) await addDraft(q, messageId, ai.draft);
 }
 
 /** Outgoing `draft` reply to a message; sent only on the seller's tap. */
