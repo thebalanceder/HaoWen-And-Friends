@@ -168,3 +168,28 @@ describe("reset_demo + cleanup_expired_demos (P09)", () => {
     await asUser(A, () => expect(db.query(`select cleanup_expired_demos()`)).rejects.toThrow(/permission denied/));
   });
 });
+
+describe("clone_demo_shop times (#78)", () => {
+  const C = "33333333-3333-4333-8333-333333333333";
+
+  it("a clone of an old template keeps pickup times of day in MYT, moved to tomorrow", async () => {
+    // Age the templates as if the seed ran 2 days 9h04m ago: created_at back, pickups on that day's "tomorrow".
+    await db.exec(`
+      update shops set created_at = created_at - interval '2 days 9 hours 4 minutes' where is_demo and owner_user_id is null;
+      update orders o set pickup_at = (((s.created_at at time zone 'Asia/Kuala_Lumpur')::date + 1)
+          + (o.pickup_at at time zone 'Asia/Kuala_Lumpur')::time) at time zone 'Asia/Kuala_Lumpur'
+        from shops s where s.id = o.shop_id and s.is_demo and s.owner_user_id is null;`);
+    const pickups = await asUser(C, async () => {
+      await db.query(`select clone_demo_shop($1)`, [C]);
+      return (await db.query<{ name: string; day: number; at: string }>(`
+        select distinct s.name, (o.pickup_at at time zone 'Asia/Kuala_Lumpur')::date
+                 - (now() at time zone 'Asia/Kuala_Lumpur')::date as day,
+               to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI') as at
+        from orders o join shops s on s.id = o.shop_id order by s.name`)).rows;
+    });
+    expect(pickups).toEqual([
+      { name: "Bundle Ayu", day: 1, at: "18:00" },
+      { name: "Kuih Kak Ani", day: 1, at: "10:00" },
+    ]);
+  });
+});

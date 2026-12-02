@@ -22,3 +22,10 @@ export function pickup(iso: string, lang: Lang): string {
 }
 
 export const rm = (n: number) => `RM${n.toFixed(2)}`;
+
+/** A Malaysia day "2026-12-03" → "Kha, 3 Dis". */
+export function day(date: string, lang: Lang): string {
+  return new Date(`${date}T12:00:00+08:00`).toLocaleDateString(locale(lang), {
+    timeZone: TZ, weekday: "short", day: "numeric", month: "short",
+  });
+}

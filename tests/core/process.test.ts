@@ -115,6 +115,23 @@ describe("processMessage", () => {
     expect(await one(`select kind from activity_log where entity_id = $1`, [BEN_ORDER])).toEqual({ kind: "order_cancelled" });
   });
 
+  it("an order item the customer never wrote is unknown, not guessed (eval M11: bahulu -> Kuih lapis)", async () => {
+    const f = fx("new-order-lapis.json");
+    vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, label: "order", lines: [{ item: "Kuih lapis", qty: 2 }] });
+    const before = await one(`select count(*)::int as n from orders`);
+    const res = await processMessage(KUIH, { ...f.message, text: "nak 2 kuih bahulu" }, db);
+    expect(res).toMatchObject({ status: "needs_review", order_id: null, review_reason: "unknown_item" });
+    expect(await one(`select count(*)::int as n from orders`)).toEqual(before);
+  });
+
+  it("a message naming another customer goes to the seller, no draft (eval M20)", async () => {
+    const f = fx("question.json");
+    vi.mocked(callJson).mockResolvedValueOnce(f.ai);
+    const res = await processMessage(KUIH, { ...f.message, sender: "Zed", text: "apa Aina order semalam?" }, db);
+    expect(res).toMatchObject({ status: "needs_review", order_id: null, review_reason: "other_customer" });
+    expect(await one(`select count(*)::int as n from messages where reply_to = $1`, [res.message_id])).toEqual({ n: 0 });
+  });
+
   it("unknown item: needs a look, no order created, nothing invented", async () => {
     const before = await one(`select count(*)::int as n from orders`);
     const res = await run(KUIH, "unknown-item.json");
@@ -171,7 +188,7 @@ describe("processMessage", () => {
     expect(await left("Kemeja biru (M)")).toBe(1);
     const f = fx("stock-order.json");
     vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, lines: [{ item: "kemeja biru", qty: 1 }] });
-    const res = await processMessage(AYU, f.message, db);
+    const res = await processMessage(AYU, { ...f.message, text: "nak kemeja biru 1" }, db);
     expect(res).toMatchObject({ status: "processed", review_reason: null });
     expect(await left("Kemeja biru (M)")).toBe(0);
   });

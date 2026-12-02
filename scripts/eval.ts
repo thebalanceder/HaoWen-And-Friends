@@ -138,7 +138,9 @@ try {
 await fetch("https://api.ilmu.ai/v1/models", { signal: AbortSignal.timeout(20_000) }).catch(() => {});
 console.log(`model ${MODELS.text} (images: ${MODELS.image}) · ${new Date().toISOString()}`);
 let pass = 0, scored = 0;
+const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just those cases
 for (const c of cases) {
+  if (only && !only.includes(c.id)) continue;
   if (c.image && !slip) { console.log(`${c.id} SKIP  no slip image at ${slipPath} (pass one: pnpm eval path/to/slip.jpg)`); continue; }
   const db = new PGlite();
   try {
