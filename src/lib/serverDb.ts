@@ -12,9 +12,17 @@ const run = (c: Unsafe) => async (sql: string, params?: unknown[]) => ({ rows: [
 
 /** Wrap a postgres.js client as a `Db`. A throw inside `transaction` rolls back and rethrows. */
 export function pgDb(sql: Pg): Db {
+  // One at a time: postgres.js (max: 1) deadlocks when `begin` waits for the connection while plain queries
+  // keep queuing on it. Work outside the DB (ILMU calls) still runs in parallel.
+  let last: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => PromiseLike<T>): Promise<T> => {
+    const p = last.then(fn);
+    last = p.catch(() => {});
+    return p;
+  };
   return {
-    query: run(sql),
-    transaction: (fn) => Promise.resolve(sql.begin((tx) => fn({ query: run(tx) }))),
+    query: (q, params) => serial(() => run(sql)(q, params)),
+    transaction: (fn) => serial(() => sql.begin((tx) => fn({ query: run(tx) }))),
   };
 }
 

@@ -120,3 +120,51 @@ describe("RLS + clone_demo_shop", () => {
     }
   });
 });
+
+describe("reset_demo + cleanup_expired_demos (P09)", () => {
+  const rows = (uid: string) => asUser(uid, async () => ({
+    shops: (await db.query<{ id: string }>(`select id from shops order by name`)).rows.map((r) => r.id),
+    messages: await count("messages"),
+    open: Number((await db.query<{ n: number }>(`select count(*)::int as n from orders where status = 'open'`)).rows[0].n),
+  }));
+
+  it("reset gives the caller fresh seed copies and leaves other users alone", async () => {
+    await asUser(B, () => db.query(`select clone_demo_shop($1)`, [B]));
+    const before = await rows(A);
+    const b = await rows(B);
+    await asUser(A, async () => {
+      await db.query(`update orders set status = 'cancelled'`); // the visitor plays around
+      await db.query(`insert into messages (shop_id, customer_id, direction, channel, text, sent_at)
+        select shop_id, id, 'in', 'simulator', 'hi', now() from customers limit 1`);
+      const ids = (await db.query<{ id: string }>(`select reset_demo($1) as id`, [A])).rows.map((r) => r.id);
+      expect(ids).toHaveLength(2);
+    });
+    const after = await rows(A);
+    expect(after.shops).toHaveLength(2);
+    expect(after.shops.some((id) => before.shops.includes(id))).toBe(false);
+    expect(after.messages).toBe(25);
+    expect(after.open).toBeGreaterThan(0);
+    expect(after.open).toBe(before.open);
+    expect(await rows(B)).toEqual(b);
+  });
+
+  it("a user cannot reset someone else's demo; anon cannot reset at all", async () => {
+    await asUser(B, () => expect(db.query(`select reset_demo($1)`, [A])).rejects.toThrow(/only for yourself/));
+    await db.exec(`set role anon`);
+    try {
+      await expect(db.query(`select reset_demo($1)`, [A])).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.exec(`reset role`);
+    }
+  });
+
+  it("cleanup deletes only expired demo copies, never templates or live copies", async () => {
+    await db.query(`update shops set expires_at = now() - interval '1 minute' where owner_user_id = $1`, [B]);
+    const n = (await db.query<{ n: number }>(`select cleanup_expired_demos() as n`)).rows[0].n;
+    expect(n).toBe(2);
+    expect(await count("shops")).toBe(4); // 2 templates + A's 2
+    expect((await rows(B)).shops).toHaveLength(0);
+    expect((await rows(A)).messages).toBe(25);
+    await asUser(A, () => expect(db.query(`select cleanup_expired_demos()`)).rejects.toThrow(/permission denied/));
+  });
+});
