@@ -83,14 +83,15 @@ export async function finishMessage(
       select shop_id, customer_id, 'out', channel, $2, now(), 'draft', id from messages where id = $1`, [messageId, ai.draft]);
 }
 
-const SNAPSHOT = `(select to_jsonb(o) || jsonb_build_object('lines',
+/** SQL for an order + lines snapshot; `p` is the placeholder holding the order id. */
+const SNAPSHOT = (p: string) => `(select to_jsonb(o) || jsonb_build_object('lines',
   coalesce((select jsonb_agg(to_jsonb(l) order by l.item_id) from order_lines l where l.order_id = o.id), '[]'))
-  from orders o where o.id = $3)`;
+  from orders o where o.id = ${p})`;
 const snapshot = async (q: Query, orderId: string) =>
-  (await q.query<{ s: unknown }>(`select ${SNAPSHOT.replaceAll("$3", "$1")} as s`, [orderId])).rows[0].s;
+  (await q.query<{ s: unknown }>(`select ${SNAPSHOT("$1")} as s`, [orderId])).rows[0].s;
 const log = (q: Query, shopId: string, kind: string, orderId: string, before: unknown) =>
   q.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
-           values ($1, 'ai', $2, 'orders', $3, $4::jsonb, ${SNAPSHOT})`,
+           values ($1, 'ai', $2, 'orders', $3, $4::jsonb, ${SNAPSHOT("$3")})`,
     [shopId, kind, orderId, before === null ? null : JSON.stringify(before)]);
 
 // Stock: items.stock_qty is what is LEFT after live orders (seed meaning, and dayPlan reads it so).
