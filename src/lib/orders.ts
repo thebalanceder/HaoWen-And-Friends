@@ -101,18 +101,30 @@ export async function held(q: Query, orderId: string): Promise<Map<string, numbe
   return new Map(rows.map((r) => [r.item_id, r.qty]));
 }
 
-/** Take the order's new holding out of stock_qty and give back what it held before (`before` from `held`). */
+/** Thrown when a stock-tracked item has less left than an order write needs; the caller's transaction rolls back. */
+export class OutOfStock extends Error {
+  constructor(public names: string[]) { super(`not enough stock: ${names.join(", ")}`); }
+}
+
+/** Take the order's new holding out of stock_qty and give back what it held before (`before` from `held`).
+ *  Taking is guarded (`stock_qty >= d`) so concurrent writers can't drive stock negative. */
 export async function moveStock(q: Query, orderId: string, before: Map<string, number>) {
   const after = await held(q, orderId);
+  const short: string[] = [];
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const d = (after.get(id) ?? 0) - (before.get(id) ?? 0);
-    if (d) await q.query(`update items set stock_qty = stock_qty - $2 where id = $1 and stock_qty is not null`, [id, d]);
+    if (!d) continue;
+    const r = await q.query(`update items set stock_qty = stock_qty - $2 where id = $1 and stock_qty is not null${
+      d > 0 ? " and stock_qty >= $2" : ""} returning id`, [id, d]);
+    if (d > 0 && !r.rows.length)
+      short.push(...(await q.query<{ name: string }>(`select name from items where id = $1 and stock_qty is not null`, [id])).rows.map((x) => x.name));
   }
+  if (short.length) throw new OutOfStock(short);
 }
 
 /** Names of stock-tracked items whose wanted qty exceeds what is left plus what this order already holds. */
 function shortOfStock(items: Item[], want: Map<string, number>, holds: Map<string, number> = new Map()) {
-  // shortcut: no row lock, so two simultaneous orders can oversell the last unit; add `for update` on items if that shows up
+  // fast path only: moveStock's guarded update is what actually stops a concurrent oversell
   return items.filter((i) => i.stock_qty !== null && want.has(i.id) && want.get(i.id)! - (holds.get(i.id) ?? 0) > i.stock_qty)
     .map((i) => i.name);
 }
