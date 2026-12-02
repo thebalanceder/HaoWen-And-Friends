@@ -1,0 +1,24 @@
+// Times and money for the inbox, in Malaysia time and the seller's language.
+import type { Lang } from "@/lib/strings";
+
+const TZ = "Asia/Kuala_Lumpur";
+const locale = (lang: Lang) => (lang === "ms" ? "ms-MY" : "en-MY");
+const dayKey = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
+
+/** "9:05 PTG" today, "1 Dis, 9:05 PTG" on other days. */
+export function when(iso: string, lang: Lang, now: Date): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString(locale(lang), { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+  if (dayKey(d) === dayKey(now)) return time;
+  return `${d.toLocaleDateString(locale(lang), { timeZone: TZ, day: "numeric", month: "short" })}, ${time}`;
+}
+
+/** Pickup: "Kha 3 Dis, 10:00 PG". */
+export function pickup(iso: string, lang: Lang): string {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString(locale(lang), { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
+  const time = d.toLocaleTimeString(locale(lang), { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+  return `${date}, ${time}`;
+}
+
+export const rm = (n: number) => `RM${n.toFixed(2)}`;
