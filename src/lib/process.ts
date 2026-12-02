@@ -20,6 +20,11 @@ export function weekDays(now: Date): string[] {
   });
 }
 
+/** A past order gone wrong ("semalam kurang 1 kotak"): a complaint, never an order edit (#78). "kurangkan" (reduce) is a change. */
+export const reportsProblem = (text: string | null | undefined) =>
+  /\b(semalam|smlm|kelmarin|yesterday|tadi)\b/i.test(text ?? "") &&
+  /\b(kurang|tak cukup|tk cukup|x cukup|missing|short|rosak|basi)\b/i.test(text ?? "");
+
 async function buildPrompt(q: Query, shopId: string, customerId: string, m: NormalizedMessage) {
   const items = await loadItems(q, shopId);
   const orders = await openOrders(q, shopId, customerId);
@@ -63,6 +68,9 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
     await finishMessage(db, messageId, status, null, { reason, candidate_order_ids: [] });
     return { message_id: messageId, status, ai: null, order_id: null, review_reason: reason, candidate_order_ids: [] };
   }
+
+  // the model reads "kurang 1 kotak" as add 1; a reported problem must never edit or create an order
+  if ((ai.label === "change" || ai.label === "order") && reportsProblem(m.text)) ai = { ...ai, label: "complaint", lines: [], change: null };
 
   const finish = async (q: Query, o: Outcome) => {
     await finishMessage(q, messageId, o.status, o.draft ? { ...ai, draft: o.draft } : ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });

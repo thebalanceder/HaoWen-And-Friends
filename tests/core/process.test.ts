@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiInvalid, AiPaused, callJson } from "@/lib/ilmu";
-import { processMessage } from "@/lib/process";
+import { processMessage, reportsProblem } from "@/lib/process";
 import { undo } from "@/lib/undo";
 import { ProcessResult } from "@/lib/schemas";
 
@@ -254,5 +254,18 @@ describe("processMessage", () => {
     expect(draft).not.toMatch(/refund|pulang(kan)? duit|ganti rugi|bayar balik|RM\s?\d|duit|wang|money|compensat/i);
     expect(await one(`select kind, entity, entity_id from activity_log where kind = 'complaint_received'`))
       .toEqual({ kind: "complaint_received", entity: "messages", entity_id: res.message_id });
+  });
+
+  it("a past-order problem the model labels change stays a complaint and leaves the order alone (#78)", async () => {
+    const before = await lines(AINA_ORDER);
+    const res = await run(KUIH, "complaint-as-change.json");
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "complaint", order_id: null, candidate_order_ids: [AINA_ORDER] });
+    expect(res.ai).toMatchObject({ label: "complaint", lines: [], change: null });
+    expect(await lines(AINA_ORDER)).toEqual(before);
+  });
+
+  it("reportsProblem: past + short/missing/spoiled, not a reduce request or plain change", () => {
+    for (const t of ["semalam kurang 1 kotak 😡", "yesterday short 1 box", "kuih tadi rosak", "smlm tak cukup 2"]) expect(reportsProblem(t)).toBe(true);
+    for (const t of ["kurangkan 1 kotak", "kurang 1 ye", "sorry kak cancel yang semalam", "tukar jadi 3", undefined]) expect(reportsProblem(t)).toBe(false);
   });
 });

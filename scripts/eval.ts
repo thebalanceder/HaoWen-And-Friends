@@ -121,6 +121,10 @@ const cases: Case[] = [
     expect: info("question") },
   { id: "M24", shop: B, text: "kak kira semua 3 helai, cod kat stesen LRT",
     expect: [async (c) => (c.r.status === "needs_review" ? null : (await label("order")(c)) ?? (await pay("cod")(c)))] },
+  // #78 live bug: with an open order to edit, the complaint became add 1 × Seri muka
+  { id: "M25", shop: K, sender: "Aina", text: "semalam kurang 1 kotak 😡",
+    expect: [label("complaint"), ...review("complaint"), async ({ q }) =>
+      (await linesOf(q, "f0000000-0000-4000-8000-000000000002")) === "Seri muka×2" ? null : "Aina's order changed"] },
 ];
 
 // ── run ───────────────────────────────────────────────────────────────────────
