@@ -61,7 +61,8 @@ export async function callJson<S extends z.ZodType>(prompt: string, schema: S, i
 
   try {
     // models sometimes wrap JSON in a ```json fence
-    return schema.parse(JSON.parse(raw.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "")));
+    // ...and sometimes write "null" as a string for an empty field; zod still checks everything else
+    return schema.parse(JSON.parse(raw.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ""), (_, v) => (v === "null" ? null : v)));
   } catch (e) {
     throw new AiInvalid(raw, { cause: e });
   }
