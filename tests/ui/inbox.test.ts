@@ -1,0 +1,247 @@
+// P06 Inbox data layer: real Postgres (PGlite + schema.sql + seed.sql); processMessage replaced by a fake that
+// stores the message the way the real one does (saveIncoming) and labels it, so no ILMU call is made.
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { customerNames, ingest, loadInbox, loadInboxView, relabel, stampToIso, toNormalized } from "@/app/(app)/inbox/inbox";
+import { saveIncoming, type Db } from "@/lib/orders";
+import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
+
+const KUIH = "a0000000-0000-4000-8000-000000000001";
+const AYU = "a0000000-0000-4000-8000-000000000051";
+const NOW = new Date("2026-12-02T10:00:00+08:00");
+
+const SUPABASE_STUB = `
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+`;
+
+let pg: PGlite;
+let db: Db;
+
+beforeEach(async () => {
+  pg = new PGlite();
+  await pg.exec(SUPABASE_STUB);
+  await pg.exec(readFileSync("supabase/schema.sql", "utf8"));
+  await pg.exec(readFileSync("supabase/seed.sql", "utf8"));
+  db = { query: (sql, params) => pg.query(sql, params), transaction: (fn) => pg.transaction((tx) => fn(tx)) } as Db;
+}, 60_000);
+afterEach(async () => {
+  await pg?.close();
+});
+
+/** Stands in for processMessage: saves like the real one, then labels by keyword. */
+const fakeProcess = (calls: string[] = []) =>
+  async (shopId: string, m: NormalizedMessage, q: Db = db): Promise<ProcessResult> => {
+    calls.push(`${m.sender}:${m.text}`);
+    const { messageId } = await saveIncoming(q, shopId, m);
+    const label: Label = /tukar/.test(m.text ?? "") ? "change" : /transfer/.test(m.text ?? "") ? "payment" : "order";
+    await q.query(`update messages set status = 'processed', label = $2, label_by = 'ai' where id = $1`, [messageId, label]);
+    return { message_id: messageId, status: "processed", ai: null, order_id: null, review_reason: null, candidate_order_ids: [] };
+  };
+
+// Year 2027 so the pasted lines are newer than every seed message (seed times are now() - n hours).
+const PASTE = [
+  "[2/12/27, 9:01 am] Aina: kak nak 2 kotak seri muka sabtu",
+  "[2/12/27, 9:02 am] Aina: eh tukar jadi 3 ye",
+  "[2/12/27, 9:03 am] Ben: nak kuih lapis 1 kotak",
+  "[2/12/27, 9:04 am] Chloe: dah transfer rm24",
+  "[2/12/27, 9:05 am] Dina: ada kuih lapis lagi tak?",
+].join("\n");
+const PASTED_FROM = "2027-01-01T00:00:00.000Z";
+
+describe("stampToIso", () => {
+  it("reads WhatsApp stamps as day/month in Malaysia time", () => {
+    expect(stampToIso("1/12, 9:01 pm", NOW)).toBe("2026-12-01T13:01:00.000Z");
+    expect(stampToIso("1/12/26, 9:01:05 AM", NOW)).toBe("2026-12-01T01:01:05.000Z");
+    expect(stampToIso("01/12/2026, 21:01", NOW)).toBe("2026-12-01T13:01:00.000Z");
+    expect(stampToIso("2/12, 12:30 am", NOW)).toBe("2026-12-01T16:30:00.000Z");
+  });
+  it("puts a yearless stamp in last year when this year would be in the future", () => {
+    expect(stampToIso("31/12, 11:00 pm", NOW)).toBe("2025-12-31T15:00:00.000Z");
+  });
+  it("falls back to now for a missing or broken stamp", () => {
+    expect(stampToIso(undefined, NOW)).toBe(NOW.toISOString());
+    expect(stampToIso("32/13, 9:00 am", NOW)).toBe(NOW.toISOString());
+  });
+});
+
+describe("toNormalized", () => {
+  it("keeps the sender WhatsApp wrote and tags every message as paste", () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.messages).toHaveLength(5);
+    expect(r.messages[0]).toEqual({ sender: "Aina", text: "kak nak 2 kotak seri muka sabtu", sent_at: "2027-12-02T01:01:00.000Z", channel: "paste" });
+    expect(r.messages.map((m) => m.sender)).toEqual(["Aina", "Aina", "Ben", "Chloe", "Dina"]);
+  });
+  it("asks From who? when a line has no sender, and uses the answer", () => {
+    expect(toNormalized("nak 2 kotak\nsabtu ambik", undefined, NOW)).toEqual({ ok: false, error: "needs_sender" });
+    expect(toNormalized("nak 2 kotak\nsabtu ambik", "   ", NOW)).toEqual({ ok: false, error: "needs_sender" });
+    const r = toNormalized("nak 2 kotak\nsabtu ambik", " Aina ", NOW);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.messages.map((m) => [m.sender, m.text])).toEqual([["Aina", "nak 2 kotak"], ["Aina", "sabtu ambik"]]);
+    // no stamps: keep paste order with increasing times
+    expect(r.messages[0].sent_at < r.messages[1].sent_at).toBe(true);
+  });
+  it("rejects an empty paste", () => {
+    expect(toNormalized("  \n \n", "Aina", NOW)).toEqual({ ok: false, error: "empty" });
+  });
+});
+
+describe("ingest + loadInbox", () => {
+  it("pasting 5 lines shows 5 labelled messages, grouped per customer, newest first", async () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    if (!r.ok) throw new Error("expected ok");
+    expect(await ingest(db, KUIH, r.messages, fakeProcess())).toEqual({ ok: 5, failed: 0 });
+
+    const inbox = await loadInbox(db, KUIH);
+    const pasted = inbox.flatMap((c) => c.messages).filter((m) => m.sentAt >= PASTED_FROM);
+    expect(pasted).toHaveLength(5);
+    expect(pasted.every((m) => m.label !== null && m.channel === "paste")).toBe(true);
+    // customers ordered by their newest message; messages inside newest first
+    expect(inbox.map((c) => c.name)).toEqual(["Dina", "Chloe", "Ben", "Aina"]);
+    const aina = inbox.find((c) => c.name === "Aina")!;
+    expect(aina.messages.slice(0, 2).map((m) => [m.text, m.label])).toEqual([
+      ["eh tukar jadi 3 ye", "change"], ["kak nak 2 kotak seri muka sabtu", "order"]]);
+    const times = aina.messages.map((m) => m.sentAt);
+    expect([...times].sort().reverse()).toEqual(times);
+  });
+
+  it("keeps one customer's messages in order but does not wait between customers", async () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    if (!r.ok) throw new Error("expected ok");
+    const calls: string[] = [];
+    await ingest(db, KUIH, r.messages, fakeProcess(calls));
+    expect(calls.indexOf("Aina:kak nak 2 kotak seri muka sabtu")).toBeLessThan(calls.indexOf("Aina:eh tukar jadi 3 ye"));
+  });
+
+  it("counts a message whose processing failed, and keeps going", async () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    if (!r.ok) throw new Error("expected ok");
+    const ok = fakeProcess();
+    const flaky = async (shopId: string, m: NormalizedMessage, q?: Db) => {
+      if (m.sender === "Ben") throw new Error("ILMU_API_KEY is not set");
+      return ok(shopId, m, q);
+    };
+    expect(await ingest(db, KUIH, r.messages, flaky)).toEqual({ ok: 4, failed: 1 });
+  });
+
+  it("shows only incoming messages of this shop, image-only ones included", async () => {
+    const inbox = await loadInbox(db, KUIH);
+    const all = inbox.flatMap((c) => c.messages);
+    const shops = await pg.query<{ shop_id: string }>(
+      `select distinct shop_id from messages where id = any($1::uuid[])`, [all.map((m) => m.id)]);
+    expect(shops.rows.every((s) => s.shop_id === KUIH)).toBe(true);
+    const outs = await pg.query(`select 1 from messages where id = any($1::uuid[]) and direction = 'out'`, [all.map((m) => m.id)]);
+    expect(outs.rows).toHaveLength(0);
+    expect(all.some((m) => m.text === null && m.image !== null)).toBe(true);
+  });
+});
+
+describe("relabel", () => {
+  it("changes the label, marks it the seller's, logs it, and survives a reload", async () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    if (!r.ok) throw new Error("expected ok");
+    await ingest(db, KUIH, r.messages, fakeProcess());
+    const msg = (await loadInbox(db, KUIH)).find((c) => c.name === "Dina")!.messages[0];
+    expect(msg.label).toBe("order");
+
+    expect(await relabel(db, KUIH, msg.id, "question")).toBe(true);
+
+    const again = (await loadInbox(db, KUIH)).find((c) => c.name === "Dina")!.messages[0];
+    expect(again).toMatchObject({ id: msg.id, label: "question", labelBy: "seller" });
+    const log = await pg.query<{ actor: string; kind: string; before: unknown; after: unknown }>(
+      `select actor, kind, before, after from activity_log where entity = 'messages' and entity_id = $1`, [msg.id]);
+    expect(log.rows).toEqual([{ actor: "seller", kind: "label_changed", before: { label: "order" }, after: { label: "question" } }]);
+  });
+
+  it("labels a message the AI never read (no label yet)", async () => {
+    const r = toNormalized("nak 2 kotak", "Aina", NOW);
+    if (!r.ok) throw new Error("expected ok");
+    await ingest(db, KUIH, r.messages, async (shopId, m, q) => saveIncoming(q, shopId, m)); // stays `new`, no label
+    const msg = (await loadInbox(db, KUIH)).flatMap((c) => c.messages).find((m) => m.text === "nak 2 kotak")!;
+    expect(msg).toMatchObject({ label: null, status: "new" });
+    expect(await relabel(db, KUIH, msg.id, "order")).toBe(true);
+    const log = await pg.query<{ before: unknown; after: unknown }>(
+      `select before, after from activity_log where entity_id = $1`, [msg.id]);
+    expect(log.rows).toEqual([{ before: { label: null }, after: { label: "order" } }]);
+  });
+
+  it("refuses another shop's message and a label outside the list", async () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    if (!r.ok) throw new Error("expected ok");
+    await ingest(db, KUIH, r.messages, fakeProcess());
+    const msg = (await loadInbox(db, KUIH)).find((c) => c.name === "Dina")!.messages[0];
+    expect(await relabel(db, AYU, msg.id, "question")).toBe(false);
+    await expect(relabel(db, KUIH, msg.id, "spam" as Label)).rejects.toThrow();
+    expect((await loadInbox(db, KUIH)).find((c) => c.name === "Dina")!.messages[0].label).toBe("order");
+  });
+});
+
+describe("customerNames", () => {
+  it("lists this shop's customers once each, A to Z, for From who? autocomplete", async () => {
+    expect(await customerNames(db, KUIH)).toEqual(["Aina", "Ben", "Chloe", "Dina"]);
+  });
+});
+
+describe("loadInboxView (summary strip + one row per customer)", () => {
+  it("gives each customer their open orders: items x qty, pickup, total, pay status; cancelled ones left out", async () => {
+    const { rows } = await loadInboxView(db, KUIH);
+    const by = (n: string) => rows.find((r) => r.name === n)!;
+    expect(by("Aina").orders.map((o) => [o.lines, o.total, o.payStatus])).toEqual([
+      [[{ item: "Seri muka", qty: 2, unit: "kotak" }], 24, "unpaid"]]);
+    expect(by("Dina").orders[0]).toMatchObject({ total: 28, payStatus: "paid", status: "open" });
+    expect(by("Dina").orders[0].lines.map((l) => [l.item, l.qty])).toEqual([["Karipap", 1], ["Kuih lapis", 2]]);
+    expect(by("Ben").orders[0]).toMatchObject({ total: 36, payStatus: "check", changed: true });
+    expect(by("Ben").orders[0].pickupAt).toMatch(/T02:00:00\.000Z$/); // 10:00 Malaysia time
+    expect(by("Chloe").orders).toEqual([]);
+  });
+
+  it("counts customers per chip, from saved data only (seed comments in supabase/seed.sql)", async () => {
+    const { counts, rows } = await loadInboxView(db, KUIH);
+    expect(counts).toEqual({ orders: 3, look: 1, questions: 1, payments: 2 });
+    const who = (f: keyof typeof counts) => rows.filter((r) => r.flags[f]).map((r) => r.name).sort();
+    expect(who("orders")).toEqual(["Aina", "Ben", "Dina"]);
+    expect(who("look")).toEqual(["Chloe"]);      // unknown item
+    expect(who("questions")).toEqual(["Chloe"]); // the 5-hour-old question with no reply; the answered one doesn't count
+    expect(who("payments")).toEqual(["Ben", "Dina"]);
+  });
+
+  it("filters rows to one chip and keeps newest-first order", async () => {
+    const all = await loadInboxView(db, KUIH);
+    const only = await loadInboxView(db, KUIH, "orders");
+    expect(only.rows.map((r) => r.name)).toEqual(all.rows.filter((r) => r.flags.orders).map((r) => r.name));
+    expect(only.counts).toEqual(all.counts); // chip counts never change with the filter
+  });
+
+  it("each row carries the customer's latest message for the preview", async () => {
+    const r = toNormalized(PASTE, undefined, NOW);
+    if (!r.ok) throw new Error("expected ok");
+    await ingest(db, KUIH, r.messages, fakeProcess());
+    const { rows } = await loadInboxView(db, KUIH);
+    expect(rows[0]).toMatchObject({ name: "Dina", last: { text: "ada kuih lapis lagi tak?" } });
+  });
+
+  it("the last-24-hours line counts real messages and customers, never simulator ones", async () => {
+    const before = (await loadInboxView(db, KUIH)).day;
+    const now = new Date();
+    const at = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
+    await saveIncoming(db, KUIH, { sender: "Siti", text: "nak 1 kotak", sent_at: at(5), channel: "paste" });
+    await saveIncoming(db, KUIH, { sender: "Siti", text: "esok ye", sent_at: at(4), channel: "paste" });
+    await saveIncoming(db, KUIH, { sender: "Demo", text: "hi", sent_at: at(3), channel: "simulator" });
+    const after = (await loadInboxView(db, KUIH)).day;
+    expect(after).toEqual({ messages: before.messages + 2, customers: before.customers + 1 });
+  });
+});
+
+describe("loadInbox for one customer (thread page)", () => {
+  it("returns only that customer's messages", async () => {
+    const all = await loadInbox(db, KUIH);
+    const chloe = all.find((c) => c.name === "Chloe")!;
+    expect(await loadInbox(db, KUIH, chloe.id)).toEqual([chloe]);
+    expect(await loadInbox(db, AYU, chloe.id)).toEqual([]);
+    expect(await loadInbox(db, KUIH, "not-a-uuid")).toEqual([]);
+  });
+});

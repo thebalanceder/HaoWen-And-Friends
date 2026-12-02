@@ -1,0 +1,221 @@
+// P06 Inbox data layer. Plain functions over a Db so tests run on PGlite; actions.ts wires in serverDb().
+import { splitPaste } from "@/lib/paste";
+import { processMessage } from "@/lib/process";
+import type { Db } from "@/lib/orders";
+import { Label, NormalizedMessage, type Channel, type MessageStatus } from "@/lib/schemas";
+
+const MYT = 8 * 3600_000; // Malaysia: UTC+8, no DST
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// "1/12, 9:01 pm" · "1/12/26, 9:01:05 AM" · "01/12/2026, 21:01". Day before month (Malaysian WhatsApp).
+const STAMP = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?,? (\d{1,2}):(\d{2})(?::(\d{2}))?\s?([ap])?\.?m?\.?$/i;
+
+/** A raw WhatsApp stamp → ISO time. A yearless stamp more than a day ahead belongs to last year. Unreadable → now. */
+export function stampToIso(stamp: string | undefined, now: Date): string {
+  const m = stamp ? STAMP.exec(stamp.trim()) : null;
+  if (!m) return now.toISOString();
+  const [, d, mo, y, h, mi, s, ap] = m;
+  let hour = Number(h);
+  if (ap) {
+    if (hour < 1 || hour > 12) return now.toISOString();
+    hour = (hour % 12) + (ap.toLowerCase() === "p" ? 12 : 0);
+  }
+  const day = Number(d), month = Number(mo), min = Number(mi), sec = Number(s ?? 0);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || min > 59 || sec > 59) return now.toISOString();
+  const at = (year: number) => Date.UTC(year, month - 1, day, hour, min, sec) - MYT;
+  let year = y ? Number(y.length === 2 ? `20${y}` : y) : new Date(now.getTime() + MYT).getUTCFullYear();
+  if (!y && at(year) > now.getTime() + 86400_000) year -= 1;
+  // reject 31/2 and friends: Date.UTC would roll them into the next month
+  if (new Date(Date.UTC(year, month - 1, day)).getUTCMonth() !== month - 1) return now.toISOString();
+  return new Date(at(year)).toISOString();
+}
+
+export type Normalized = { ok: true; messages: NormalizedMessage[] } | { ok: false; error: "empty" | "needs_sender" };
+
+/** Pasted text → paste-channel messages. Lines without a WhatsApp sender take `fromWho`; none given → ask. */
+export function toNormalized(text: string, fromWho: string | undefined, now: Date): Normalized {
+  const parts = splitPaste(text);
+  if (parts.length === 0) return { ok: false, error: "empty" };
+  const who = fromWho?.trim() || undefined;
+  if (!who && parts.some((p) => !p.sender)) return { ok: false, error: "needs_sender" };
+  return {
+    ok: true,
+    messages: parts.map((p, i) => ({
+      sender: p.sender ?? who,
+      text: p.text,
+      // no stamp: now, nudged by 1 ms per line so the paste order survives "newest first"
+      sent_at: p.stamp ? stampToIso(p.stamp, now) : new Date(now.getTime() + i).toISOString(),
+      channel: "paste" as const,
+    })),
+  };
+}
+
+type Process = (shopId: string, m: NormalizedMessage, db: Db) => Promise<unknown>;
+
+/** Process pasted messages: one customer's lines in order (an order before its change), customers side by side. */
+export async function ingest(db: Db, shopId: string, messages: NormalizedMessage[], process: Process = processMessage) {
+  const bySender = new Map<string, NormalizedMessage[]>();
+  for (const m of messages) bySender.set(m.sender ?? "", [...(bySender.get(m.sender ?? "") ?? []), m]);
+  let ok = 0, failed = 0;
+  await Promise.all([...bySender.values()].map(async (list) => {
+    for (const m of list) {
+      try {
+        await process(shopId, m, db);
+        ok++;
+      } catch (e) {
+        // the message may already be stored as `new`; it stays in the inbox for a retry
+        console.error("inbox: processMessage failed", e);
+        failed++;
+      }
+    }
+  }));
+  return { ok, failed };
+}
+
+export type InboxMessage = {
+  id: string;
+  text: string | null;
+  image: string | null;
+  channel: Channel;
+  sentAt: string;
+  label: Label | null;
+  labelBy: "ai" | "seller" | null;
+  status: MessageStatus;
+};
+export type InboxCustomer = { id: string; name: string; messages: InboxMessage[] };
+
+type Row = {
+  id: string; customer_id: string; display_name: string; text: string | null; image_path: string | null;
+  channel: Channel; sent_at: string | Date; label: Label | null; label_by: "ai" | "seller" | null; status: MessageStatus;
+};
+
+/** Incoming messages per customer; the customer with the newest message first, newest first inside.
+ *  With `customerId`, only that customer (the thread page). */
+export async function loadInbox(db: Db, shopId: string, customerId?: string, limit = 300): Promise<InboxCustomer[]> {
+  if (customerId !== undefined && !UUID.test(customerId)) return [];
+  const { rows } = await db.query<Row>(`
+    select m.id, m.customer_id, c.display_name, m.text, m.image_path, m.channel, m.sent_at, m.label, m.label_by, m.status
+    from messages m join customers c on c.id = m.customer_id
+    where m.shop_id = $1 and m.direction = 'in' and ($3::uuid is null or m.customer_id = $3::uuid)
+    order by m.sent_at desc, m.created_at desc
+    limit $2`, [shopId, limit, customerId ?? null]);
+  const out = new Map<string, InboxCustomer>();
+  for (const r of rows) {
+    const c = out.get(r.customer_id) ?? { id: r.customer_id, name: r.display_name, messages: [] };
+    c.messages.push({
+      id: r.id, text: r.text, image: r.image_path, channel: r.channel,
+      sentAt: new Date(r.sent_at).toISOString(), label: r.label, labelBy: r.label_by, status: r.status,
+    });
+    out.set(r.customer_id, c);
+  }
+  return [...out.values()];
+}
+
+export const FILTERS = ["orders", "look", "questions", "payments"] as const;
+export type Filter = (typeof FILTERS)[number];
+export const toFilter = (v: unknown): Filter | undefined => FILTERS.find((f) => f === v);
+
+export type OrderBrief = {
+  id: string;
+  pickupAt: string | null;
+  status: "open" | "over_capacity";
+  payStatus: "unpaid" | "paid" | "check";
+  changed: boolean;
+  total: number; // RM, from the DB's unit_price (never from the AI)
+  lines: { item: string; qty: number; unit: string }[];
+};
+export type CustomerRow = { id: string; name: string; last: InboxMessage; orders: OrderBrief[]; flags: Record<Filter, boolean> };
+export type InboxView = {
+  rows: CustomerRow[];
+  counts: Record<Filter, number>; // customers per chip; the same whatever the filter
+  day: { messages: number; customers: number }; // last 24 hours
+};
+
+type OrderRow = {
+  id: string; customer_id: string; pickup_at: string | Date | null; status: OrderBrief["status"];
+  pay_status: OrderBrief["payStatus"]; changed: boolean; item: string; unit: string; qty: number; unit_price: string | number;
+};
+
+/** Inbox home: summary counts and one row per customer with their open orders. Everything read from saved data.
+ *  Counts leave simulator messages and simulator customers out (AGENTS.md rule 8). */
+export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Promise<InboxView> {
+  const [customers, orders, flagged, day] = await Promise.all([
+    loadInbox(db, shopId),
+    db.query<OrderRow>(`
+      select o.id, o.customer_id, o.pickup_at, o.status, o.pay_status, o.changed, i.name as item, i.unit, l.qty, l.unit_price
+      from orders o join order_lines l on l.order_id = o.id join items i on i.id = l.item_id
+      where o.shop_id = $1 and o.status in ('open', 'over_capacity')
+      order by o.pickup_at nulls last, o.created_at, i.name`, [shopId]),
+    // which customers each chip counts: real messages only
+    db.query<{ customer_id: string; look: boolean; questions: boolean; payments: boolean }>(`
+      select m.customer_id,
+             bool_or(m.status in ('needs_review', 'ai_paused')) as look,
+             bool_or(m.label in ('question', 'complaint') and not exists (
+               select 1 from messages r where r.reply_to = m.id and r.status = 'sent')) as questions,
+             bool_or(m.label = 'payment' and m.sent_at > now() - interval '24 hours') as payments
+      from real_messages m
+      where m.shop_id = $1 and m.direction = 'in'
+      group by m.customer_id`, [shopId]),
+    db.query<{ messages: number; customers: number }>(`
+      select count(*)::int as messages, count(distinct customer_id)::int as customers
+      from real_messages where shop_id = $1 and direction = 'in' and sent_at > now() - interval '24 hours'`, [shopId]),
+  ]);
+
+  const byCustomer = new Map<string, OrderBrief[]>();
+  const byId = new Map<string, OrderBrief>();
+  for (const r of orders.rows) {
+    let o = byId.get(r.id);
+    if (!o) {
+      o = {
+        id: r.id, pickupAt: r.pickup_at ? new Date(r.pickup_at).toISOString() : null, status: r.status,
+        payStatus: r.pay_status, changed: r.changed, total: 0, lines: [],
+      };
+      byId.set(r.id, o);
+      byCustomer.set(r.customer_id, [...(byCustomer.get(r.customer_id) ?? []), o]);
+    }
+    o.lines.push({ item: r.item, qty: r.qty, unit: r.unit });
+    o.total = Math.round(o.total * 100 + r.qty * Math.round(Number(r.unit_price) * 100)) / 100; // sen, no float drift
+  }
+  const flags = new Map(flagged.rows.map((f) => [f.customer_id, f]));
+  const realCustomers = new Set(flagged.rows.map((f) => f.customer_id)); // has at least one non-simulator message
+
+  const rows: CustomerRow[] = customers.map((c) => {
+    const f = flags.get(c.id);
+    const own = byCustomer.get(c.id) ?? [];
+    return {
+      id: c.id, name: c.name, last: c.messages[0], orders: own,
+      flags: {
+        orders: own.length > 0 && realCustomers.has(c.id),
+        look: Boolean(f?.look), questions: Boolean(f?.questions), payments: Boolean(f?.payments),
+      },
+    };
+  });
+  const counts = Object.fromEntries(FILTERS.map((k) => [k, rows.filter((r) => r.flags[k]).length])) as Record<Filter, number>;
+  return { rows: filter ? rows.filter((r) => r.flags[filter]) : rows, counts, day: day.rows[0] };
+}
+
+/** Names for "From who?" autocomplete: each once, A to Z. */
+export async function customerNames(db: Db, shopId: string): Promise<string[]> {
+  const { rows } = await db.query<{ name: string }>(
+    `select distinct display_name as name from customers where shop_id = $1 order by 1`, [shopId]);
+  return rows.map((r) => r.name);
+}
+
+/** The seller changes a message's label. Logged for undo. False when the message isn't this shop's incoming one. */
+export async function relabel(db: Db, shopId: string, messageId: string, label: Label): Promise<boolean> {
+  const next = Label.parse(label);
+  if (!UUID.test(messageId)) return false;
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ label: Label | null }>(
+      `select label from messages where id = $1 and shop_id = $2 and direction = 'in' for update`, [messageId, shopId]);
+    if (rows.length === 0) return false;
+    await tx.query(`update messages set label = $2, label_by = 'seller' where id = $1`, [messageId, next]);
+    // JSON built in SQL: postgres.js would store a JSON.stringify'd param as a jsonb string, not an object
+    await tx.query(`
+      insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
+      values ($1, 'seller', 'label_changed', 'messages', $2,
+              jsonb_build_object('label', $3::text), jsonb_build_object('label', $4::text))`,
+      [shopId, messageId, rows[0].label, next]);
+    return true;
+  });
+}
