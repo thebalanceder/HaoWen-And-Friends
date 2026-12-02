@@ -477,7 +477,7 @@ export async function saveShopConfig(
     // 4. Record setup_sessions on first Save (nothing was written before Save)
     if (!opts?.shopId) {
       await tx.query(
-        `insert into setup_sessions (shop_id, transcript, draft, saved_at) values ($1, $2::jsonb, $3::jsonb, now())`,
+        `insert into setup_sessions (shop_id, transcript, draft, saved_at) values ($1, $2::text::jsonb, $3::text::jsonb, now())`,
         [shopId, JSON.stringify(opts?.transcript ?? []), JSON.stringify(valid)],
       );
     }
@@ -485,7 +485,7 @@ export async function saveShopConfig(
     // 5. Log settings_saved in activity_log
     await tx.query(
       `insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
-       values ($1, 'seller', 'settings_saved', 'shops', $1, $2::jsonb, $3::jsonb)`,
+       values ($1, 'seller', 'settings_saved', 'shops', $1, $2::text::jsonb, $3::text::jsonb)`,
       [shopId, before ? JSON.stringify(before) : null, JSON.stringify(valid)],
     );
 
