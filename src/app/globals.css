@@ -1,1 +1,63 @@
 @import "tailwindcss";
+
+/* Monolith tokens, from docs/spec/03-Design-Brief.md §1.
+   Near-black canvas, near-white text, 1px hairlines, colour only for status. */
+@theme {
+  --color-canvas: #0b0b0c;   /* background */
+  --color-surface: #141416;  /* cards */
+  --color-raised: #1c1c1f;   /* selected */
+  --color-hairline: #303034; /* separators */
+  --color-text: #f4f4f5;     /* main text */
+  --color-text-2: #d4d4d8;   /* primary button hover */
+  --color-muted: #a1a1aa;    /* supporting text */
+
+  /* status: always paired with an icon and a word */
+  --color-ok: #68b68b;       /* paid, sent, done */
+  --color-look: #e2b45a;     /* needs a look, unanswered, over capacity, low stock */
+  --color-bad: #ec8580;      /* mismatch, duplicate slip, complaint */
+  --color-wait: #c6a66a;     /* waiting on her tap (drafts) */
+  --color-change: #86a7d5;   /* changes, before and after */
+  --color-focus: #86a7d5;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-control: 10px;
+  --radius-card: 12px;
+}
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip; /* never sideways scroll at 375 px */
+  }
+  html {
+    color-scheme: dark;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 1rem; /* 16 px minimum body text */
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
