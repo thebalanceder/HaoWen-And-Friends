@@ -23,7 +23,7 @@ let db: PGlite;
 const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0];
 
 /** Customer `sender` orders `qty` seri muka for `pickup`. */
-async function order(sender: string, qty: number, pickup = SAT) {
+async function order(sender: string, qty: number, pickup: string | null = SAT) {
   vi.mocked(callJson).mockResolvedValueOnce({ ...base.ai, lines: [{ item: "seri muka", qty }], pickup });
   return ProcessResult.parse(await processMessage(KUIH, { ...base.message, sender }, db));
 }
@@ -105,5 +105,21 @@ describe("capacity in processMessage", () => {
     const down = await setQty("Zed", 50);
     expect(await status(zed)).toBe("open");
     expect((await draft(down.message_id!))!.text).toBe("Baik, dah tukar.");
+  });
+
+  it("a no-pickup order on a full day is not flagged; set_pickup to that day flags it", async () => {
+    await order("Zed", 60);
+    const res = await order("Yan", 5, null);
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "no_pickup" });
+    expect(await status(res.order_id!)).toBe("open");
+
+    vi.mocked(callJson).mockResolvedValueOnce({
+      ...base.ai, label: "change", lines: [], pickup: SAT,
+      change: { op: "set_pickup", target: { item: "seri muka", pickup: null } }, draft: "Baik, dah tukar.",
+    });
+    const moved = ProcessResult.parse(await processMessage(KUIH, { ...base.message, sender: "Yan" }, db));
+    expect(moved.order_id).toBe(res.order_id);
+    expect(await status(res.order_id!)).toBe("over_capacity");
+    expect((await draft(moved.message_id!))!.text).toMatch(/penuh/);
   });
 });
