@@ -145,7 +145,7 @@ export function checkDraft(draft: string, allowed: Grounding): { draft: string; 
     const name = head.replace(/(?<![\p{L}\d])(?:ialah|adalah|is|cuma|hanya|only)$/u, "").replace(/[\s:\-=(@]*$/, "");
     // the name starts the draft, follows punctuation, or follows one known word: "kek lapis RM10" is an off-menu item
     const ends = names.filter((x) => name.endsWith(x.n) &&
-      /(?:^|[.,!?:;\-\n]|(?<![\p{L}\d])(?:harga|price|ada|dan|and|kak|akak|sis|bro|abang|ya|ye|yer|ok|okay|untuk|for|nak|mahu|mau|ambil|order|beli|boleh|dah|ni|tu|the|a|satu|se)\s|(?<![\p{L}\d.,])\d+\s+(?:(?:helai|kotak|pek|biji|pcs|keping|bekas|balang|botol|unit|set|pasang)\s+)?)\s*$/u.test(name.slice(0, name.length - x.n.length)));
+      /(?:^|[.,!?:;\n]|(?<![\p{L}\d])(?:harga|price|ada|kak|akak|sis|bro|abang|ya|ye|yer|ok|okay|for|nak|mahu|mau|ambil|order|beli|boleh|dah|the|a|satu)\s|(?<![\p{L}\d.,])\d+\s+(?:(?:helai|kotak|pek|biji|pcs|keping|bekas|balang|botol|unit|set|pasang)\s+)?)\s*$/u.test(name.slice(0, name.length - x.n.length)));
     const len = Math.max(0, ...ends.map((x) => x.n.length));
     const tied = ends.filter((x) => x.n.length === len);
     return tied.length > 0 && tied.every((x) => x.price === v); // two items sharing an alias: only a price both have

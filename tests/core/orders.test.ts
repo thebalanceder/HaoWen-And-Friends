@@ -81,7 +81,8 @@ describe("checkDraft (P28)", () => {
       "Seri muka pandan RM12", "Karipap 9 ringgit sepek",
       "RM12 untuk seri muka", "Harga RM10 se kotak", "Karipap RM8. RM12 untuk seri muka", // shapes the old rule allowed
       "Seri muka pandan ialah RM12", "Kuih bahulu ialah RM8", "Karipap habis, bahulu ialah RM8", "Karipap ialah adalah RM8",
-      "Kek lapis RM10", "Bahulu lapis RM10", "Mini karipap RM8", "bahulu karipap RM8", "Roti sm RM12", // off-menu word before a name
+      "Kek lapis RM10", "Bahulu lapis RM10", "Mini karipap RM8", "bahulu karipap RM8", "Roti sm RM12",
+      "Bahulu dan karipap RM8", "Bahulu ni karipap RM8", "Kek se lapis RM10", "Kek-lapis RM10", // off-menu word before a name
     ])("rejects any other shape: %s", (d) => expect(checkDraft(d, pandan)).toEqual(ungrounded));
     it.each(["Karipap RM8 sepek", "Seri muka pandan: RM15", "Jumlah RM24 ya kak", "Seri muka pandan RM15, seri muka RM12",
       "Karipap 8 ringgit sepek", "Karipap RM8, total RM32", "Kuih seri muka (RM12)", "Karipap @ RM8", "Semua = RM24",
