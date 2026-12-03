@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AiInvalid, AiPaused, callJson } from "@/lib/ilmu";
+import { AiInvalid, AiPaused, callJson, RM_PER_1K_TOKENS, type AiCall } from "@/lib/ilmu";
+import { aiStats } from "@/lib/aiCalls";
 import { processMessage, reportsProblem } from "@/lib/process";
 import { undo } from "@/lib/undo";
 import { COMPLAINT_REPLY } from "@/lib/orders";
@@ -297,5 +298,49 @@ describe("processMessage", () => {
     // past word and shortfall word in different clauses: not a reported problem (#92)
     for (const t of ["tadi saya dah order 2 kotak, nak yang kurang manis ya", "semalam lupa nak order. hari ni nak 2 kotak kurang pedas",
       "tadi call tak dapat tapi nak tambah 1 kotak kalau stok tak cukup takpe"]) expect(reportsProblem(t)).toBe(false);
+  });
+});
+
+describe("ai_calls (P30)", () => {
+  const call = { model: "ilmu-mini-v3.3", prompt_tokens: 900, completion_tokens: 100, ms: 1500, outcome: "ok" as const };
+  /** Mocked ILMU call that reports c to onCall, then returns ai (or throws). */
+  const withCall = (c: AiCall, ai: unknown) =>
+    vi.mocked(callJson).mockImplementationOnce(async (_p, _s, _i, onCall) => {
+      onCall?.(c);
+      if (c.outcome === "paused") throw new AiPaused("timeout");
+      return ai;
+    });
+
+  it("logs one row per call, linked to the message", async () => {
+    const f = fx("new-order.json");
+    withCall(call, f.ai);
+    const r = await processMessage(KUIH, f.message, db);
+    expect((await db.query(`select shop_id, message_id, model, prompt_tokens, completion_tokens, ms, outcome from ai_calls`)).rows)
+      .toEqual([{ shop_id: KUIH, message_id: r.message_id, ...call }]);
+  });
+
+  it("a logging failure never loses the message", async () => {
+    await db.exec(`drop table ai_calls`);
+    const f = fx("new-order.json");
+    withCall(call, f.ai);
+    const r = await processMessage(KUIH, f.message, db);
+    expect(r.status).toBe("processed");
+    expect(await one(`select status from messages where id = $1`, [r.message_id])).toEqual({ status: "processed" });
+  });
+
+  it("aiStats: messages, avg s, RM per message, paused; simulator messages never count", async () => {
+    const f = fx("new-order.json");
+    withCall(call, f.ai);
+    await processMessage(KUIH, f.message, db);
+    withCall({ ...call, prompt_tokens: 0, completion_tokens: 0, ms: 500, outcome: "paused" }, null);
+    await processMessage(KUIH, { ...f.message, text: "ada karipap?" }, db);
+    withCall({ ...call, ms: 9000 }, f.ai);
+    await processMessage(KUIH, { ...f.message, channel: "simulator" }, db);
+    const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+    const s = await aiStats(db, KUIH, today);
+    expect(s).toMatchObject({ messages: 2, paused: 1 });
+    expect(s.avg_s).toBeCloseTo(1.0); // (1500 + 500) / 2 ms
+    expect(s.rm_per_message).toBeCloseTo((1000 / 1000) * RM_PER_1K_TOKENS[call.model] / 2);
+    expect(await aiStats(db, AYU, today)).toEqual({ messages: 0, avg_s: 0, rm_per_message: 0, paused: 0 });
   });
 });

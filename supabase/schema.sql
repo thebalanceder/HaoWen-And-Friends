@@ -133,6 +133,19 @@ create table chat_imports (
   primary key (shop_id, chat_name)
 );
 
+create table ai_calls (                     -- P30: one row per ILMU call (cost + latency)
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references shops(id) on delete cascade,
+  message_id uuid references messages(id) on delete set null,  -- null: screenshot read (before any message exists)
+  model text not null,
+  prompt_tokens int not null default 0,
+  completion_tokens int not null default 0,
+  ms int not null,
+  outcome text not null check (outcome in ('ok','paused','invalid')),
+  created_at timestamptz not null default now()
+);
+create index on ai_calls (shop_id, created_at);
+
 create table setup_sessions (               -- F17; nothing else is written until Save
   id uuid primary key default gen_random_uuid(),
   shop_id uuid references shops(id),        -- set on Save
@@ -167,6 +180,7 @@ alter table payments       enable row level security;
 alter table activity_log   enable row level security;
 alter table chat_imports   enable row level security;
 alter table setup_sessions enable row level security;
+alter table ai_calls       enable row level security;
 
 create policy own on shops for all
   using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
@@ -178,6 +192,7 @@ create policy own on orders         for all using (is_shop_owner(shop_id)) with 
 create policy own on payments       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on activity_log   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on chat_imports   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on ai_calls       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 -- shortcut: an unsaved setup session (shop_id null) is reachable only via the service role; add an owner column if F17 needs user access before Save.
 create policy own on setup_sessions for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on recipe_lines for all
