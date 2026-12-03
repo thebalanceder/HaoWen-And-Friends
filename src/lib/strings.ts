@@ -160,6 +160,8 @@ const dict = {
   "reason.no_items": { ms: "Tiada barang dalam tempahan.", en: "No items in the order." },
   "reason.no_pickup": { ms: "Tarikh ambil belum ada.", en: "No pickup date yet." },
   "reason.complaint": { ms: "Aduan pelanggan.", en: "A customer complaint." },
+  "reason.ungrounded_draft": { ms: "Draf sebut harga atau tarikh yang tiada dalam menu. Semak dulu.", en: "The draft quoted a price or date that isn't on your menu. Check it first." },
+  "reason.target_closed": { ms: "Tempahan ini sudah ditutup. Pilih tempahan lain.", en: "That order was closed. Pick another one." },
   "reason.ai_paused": { ms: "AI berhenti sekejap. Ia akan cuba lagi.", en: "The AI paused. It will try again." },
   "reason.unknown": { ms: "AI tak dapat urus mesej ini.", en: "The AI couldn't handle this message." },
 
