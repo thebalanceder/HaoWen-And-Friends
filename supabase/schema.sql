@@ -1,6 +1,8 @@
 -- KedaiAgent schema. Source: docs/spec/04-Backend-Schema.md + SPEC.md "Schema changes".
 -- Shared contract: changes only through B1. RLS + seed come in P03.
 
+create extension if not exists pg_trgm;     -- similarity() for similarReplies (P33); built in on Supabase
+
 create table shops (
   id uuid primary key default gen_random_uuid(),
   owner_user_id uuid,                       -- null for demo shops
@@ -9,6 +11,7 @@ create table shops (
   is_demo boolean not null default false,
   language text not null default 'ms',      -- ms | en (UI labels)
   tone_examples text[] not null default '{}',
+  facts text[] not null default '{}',       -- short seller facts for drafts: pickup place, halal, payment, min order (P28)
   unanswered_hours int not null default 3,
   lead_time_days int not null default 1,
   telegram_enabled boolean not null default false,
@@ -75,6 +78,7 @@ create table messages (
   created_at timestamptz not null default now()
 );
 create index on messages (shop_id, customer_id, sent_at desc);
+create index on messages using gin (text gin_trgm_ops); -- trigram search on incoming text (P33)
 
 create table orders (
   id uuid primary key default gen_random_uuid(),
@@ -133,6 +137,19 @@ create table chat_imports (
   primary key (shop_id, chat_name)
 );
 
+create table ai_calls (                     -- P30: one row per ILMU call (cost + latency)
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references shops(id) on delete cascade,
+  message_id uuid references messages(id) on delete set null,  -- null: screenshot read (before any message exists)
+  model text not null,
+  prompt_tokens int not null default 0,
+  completion_tokens int not null default 0,
+  ms int not null,
+  outcome text not null check (outcome in ('ok','paused','invalid')),
+  created_at timestamptz not null default now()
+);
+create index on ai_calls (shop_id, created_at);
+
 create table setup_sessions (               -- F17; nothing else is written until Save
   id uuid primary key default gen_random_uuid(),
   shop_id uuid references shops(id),        -- set on Save
@@ -167,6 +184,7 @@ alter table payments       enable row level security;
 alter table activity_log   enable row level security;
 alter table chat_imports   enable row level security;
 alter table setup_sessions enable row level security;
+alter table ai_calls       enable row level security;
 
 create policy own on shops for all
   using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
@@ -178,6 +196,7 @@ create policy own on orders         for all using (is_shop_owner(shop_id)) with 
 create policy own on payments       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on activity_log   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on chat_imports   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+create policy own on ai_calls       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 -- shortcut: an unsaved setup session (shop_id null) is reachable only via the service role; add an owner column if F17 needs user access before Save.
 create policy own on setup_sessions for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on recipe_lines for all
@@ -201,6 +220,8 @@ end $$;
 -- Copies every demo template shop (is_demo, no owner) with all its rows to user_id,
 -- expiring in 24h. Timestamps shift by the template's age so "tomorrow" stays tomorrow;
 -- pickups shift by whole MYT days only, so a 10:00 pickup stays 10:00.
+-- Each pickup keeps its day offset from the template's creation day (seed: all tomorrow), so
+-- clones show pickups only on tomorrow. No clamp: a template order seeded N days out stays N days out.
 -- Returns the new shop ids. A signed-in user may clone only for themself.
 create function clone_demo_shop(user_id uuid) returns setof uuid
   language plpgsql security definer set search_path = public as $$
@@ -218,10 +239,10 @@ begin
     d := now() - src.created_at;
     days := (now() at time zone 'Asia/Kuala_Lumpur')::date - (src.created_at at time zone 'Asia/Kuala_Lumpur')::date;
 
-    insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples,
+    insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples, facts,
                        unanswered_hours, lead_time_days, telegram_enabled, expires_at, created_at)
     values (md5(src.id::text || salt)::uuid, user_id, src.name, src.business_type, true, src.language,
-            src.tone_examples, src.unanswered_hours, src.lead_time_days, false, now() + interval '24 hours', now());
+            src.tone_examples, src.facts, src.unanswered_hours, src.lead_time_days, false, now() + interval '24 hours', now());
 
     insert into items (id, shop_id, name, aliases, unit, price, unit_cost, stock_qty, low_stock_at, daily_capacity, active)
     select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, name, aliases, unit, price, unit_cost,

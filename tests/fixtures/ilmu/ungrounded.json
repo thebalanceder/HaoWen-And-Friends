@@ -1,0 +1,17 @@
+{
+  "message": {
+    "sender": "Chloe",
+    "text": "seri muka berapa sekotak?",
+    "sent_at": "2026-12-01T15:40:00+08:00",
+    "channel": "paste"
+  },
+  "ai": {
+    "label": "question",
+    "lines": [],
+    "pickup": null,
+    "payment_method": null,
+    "change": null,
+    "confidence": 0.9,
+    "draft": "Hi Chloe! Seri muka RM 99 sekotak ye."
+  }
+}

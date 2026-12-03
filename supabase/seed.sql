@@ -11,11 +11,13 @@
 begin;
 
 -- ── Shops ──────────────────────────────────────────────────────────────────────
-insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples, unanswered_hours, lead_time_days) values
+insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples, facts, unanswered_hours, lead_time_days) values
   ('a0000000-0000-4000-8000-000000000001', null, 'Kuih Kak Ani', 'made_to_order', true, 'ms',
-   array['Baik kak, dah catat ye 😊', 'Terima kasih! Nanti akak siapkan pagi esok.'], 3, 1),
+   array['Baik kak, dah catat ye 😊', 'Terima kasih! Nanti akak siapkan pagi esok.'],
+   array['Pickup: depan rumah, Taman Melati (dekat LRT)', 'Halal, home kitchen', 'Bayar COD atau transfer Maybank', 'Order sehari awal'], 3, 1),
   ('a0000000-0000-4000-8000-000000000051', null, 'Bundle Ayu', 'sell_from_stock', true, 'ms',
-   array['Ok sis, Ayu simpan untuk awak ya 💕', 'Thank you sis!'], 3, 1);
+   array['Ok sis, Ayu simpan untuk awak ya 💕', 'Thank you sis!'],
+   array['Pos atau COD area Shah Alam', 'Transfer Maybank sahaja', 'Barang preloved, no return'], 3, 1);
 
 -- ── Kuih Kak Ani: items (unit_cost = recipe cost, see fixture) ─────────────────
 insert into items (id, shop_id, name, aliases, unit, price, unit_cost, daily_capacity) values

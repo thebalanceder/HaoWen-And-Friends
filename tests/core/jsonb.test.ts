@@ -23,7 +23,9 @@ let meta: PGlite; // schema only: describes param types (a PGlite transaction ca
 let db: Db;
 const unsafe = (q: Pick<PGlite, "query">) => async (sql: string, params: unknown[] = []) => {
   const { queryParams } = await meta.describeQuery(sql);
-  const sent = params.map((p, i) => (queryParams[i]?.dataTypeID === JSONB && p !== null ? JSON.stringify(p) : p));
+  // postgres.js also stringifies a param the SQL casts inline as $n::jsonb (#94)
+  const isJsonb = (i: number) => queryParams[i]?.dataTypeID === JSONB || new RegExp(`\\$${i + 1}::jsonb\\b`).test(sql);
+  const sent = params.map((p, i) => (isJsonb(i) && p !== null ? JSON.stringify(p) : p));
   return (await q.query(sql, sent)).rows;
 };
 const one = async (sql: string, params: unknown[] = []) => (await pg.query<any>(sql, params)).rows[0];

@@ -8,7 +8,7 @@ import type { AiResult, NormalizedMessage } from "./schemas";
 export type Query = { query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
 export type Db = Query & { transaction<T>(fn: (tx: Query) => Promise<T>): Promise<T> };
 
-export type Item = { id: string; name: string; aliases: string[]; unit: string; stock_qty: number | null };
+export type Item = { id: string; name: string; aliases: string[]; unit: string; price: number; stock_qty: number | null };
 export type OpenOrder = {
   id: string; day: string | null; lines: { item_id: string; qty: number }[];
   time?: string | null; status: string; pay_status: string;
@@ -50,7 +50,7 @@ export function pickTarget(
 }
 
 export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
-  return (await q.query<Item>(`select id, name, aliases, unit, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
+  return (await q.query<Item>(`select id, name, aliases, unit, price::float8 as price, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
 }
 
 export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
@@ -113,6 +113,67 @@ export async function complaint(q: Query, shopId: string, customerId: string, me
   return { status: "needs_review", order_id: null, reason: "complaint", candidate_order_ids: ids, draft: COMPLAINT_REPLY };
 }
 
+/** Safe reply when the AI's draft quotes a price or date the DB doesn't have: no figures, so it can't misquote (P28). */
+export const DRAFT_FALLBACK =
+  "Terima kasih! Kami semak dulu dan balas sekejap lagi ya. / Thanks! We'll check and get back to you shortly.";
+
+/** What a draft may quote: each active menu item's own price (`items`, by name or alias), amounts it may quote on their own
+ *  (`prices`: this customer's order totals), and the 8 `weekDays` dates. */
+export type Grounding = { prices: number[]; items?: { names: string[]; price: number }[]; dates?: string[] };
+
+const sen = (n: number) => Math.round(n * 100);
+
+/** Every amount ("RM x", "x ringgit") and numeric date in the draft must be grounded, else the fallback replaces it and the
+ *  seller reviews. Strict whitelist: an amount passes only in one of two shapes, with only spaces or `: - = ( @` between:
+ *  - "<item name or alias> RM<price>", the longest name ending there ("seri muka pandan"), at that item's DB price;
+ *    one connector word may sit between them ("karipap ialah RM8"): ialah, adalah, is, cuma, hanya, only; the name must
+ *    start the draft, follow punctuation, or follow one filler word ("nak", "kak", "harga"...) or a quantity ("3 helai kemeja RM25": still the unit price);
+ *  - "jumlah|total|semua RM<x>", at one of this customer's order totals.
+ *  Anything else ("RM12 untuk seri muka", "Harga RM10", "kuih bahulu RM10") goes to review: the safe side.
+ *  Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked. */
+export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
+  const totals = new Set(allowed.prices.map(sen));
+  const names = (allowed.items ?? []).flatMap((it) => it.names.map((n) => ({ n: n.toLowerCase(), price: sen(it.price) })));
+  const amounts = [
+    ...[...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)].map((m) => ({ i: m.index, v: m[1].replace(/,/g, "") + (m[2] ?? "") })),
+    ...[...draft.matchAll(/\b(\d+(?:\.\d{1,2})?)\s*ringgit\b/gi)].map((m) => ({ i: m.index, v: m[1] })),
+  ];
+  const amountsOk = amounts.every(({ i, v: raw }) => {
+    const v = sen(Number(raw));
+    const head = draft.slice(0, i).replace(/[\s:\-=(@]*$/, "").toLowerCase();
+    if (/(?<![\p{L}\d])(?:jumlah|total|semua)$/u.test(head)) return totals.has(v);
+    const name = head.replace(/(?<![\p{L}\d])(?:ialah|adalah|is|cuma|hanya|only)$/u, "").replace(/[\s:\-=(@]*$/, "");
+    // the name starts the draft, follows punctuation, or follows one known word: "kek lapis RM10" is an off-menu item
+    const ends = names.filter((x) => name.endsWith(x.n) &&
+      /(?:^|[.,!?:;\n]|(?<![\p{L}\d])(?:harga|price|ada|kak|akak|sis|bro|abang|ya|ye|yer|ok|okay|for|nak|mahu|mau|ambil|order|beli|boleh|dah|the|a|satu)\s|(?<![\p{L}\d.,])\d+\s+(?:(?:helai|kotak|pek|biji|pcs|keping|bekas|balang|botol|unit|set|pasang)\s+)?)\s*$/u.test(name.slice(0, name.length - x.n.length)));
+    const len = Math.max(0, ...ends.map((x) => x.n.length));
+    const tied = ends.filter((x) => x.n.length === len);
+    return tied.length > 0 && tied.every((x) => x.price === v); // two items sharing an alias: only a price both have
+  });
+  const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
+  const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
+  const isoOk = (draft.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []).every((d) => days.includes(d));
+  // "1/2 kotak" also reads as a date and goes to review: the safe side
+  const dmOk = [...draft.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g)].every((m) => dayMonth.has(`${+m[1]}/${+m[2]}`));
+  return amountsOk && isoOk && dmOk ? { draft, reason: null } : { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
+}
+
+/** The seller's approved replies (P33): `reply_sent` rows point at the sent reply, whose `reply_to` is the incoming message.
+ *  Up to k pairs from this shop whose incoming text is most like `text` (trigram similarity above 0.2), best first. */
+export async function similarReplies(q: Query, shopId: string, text: string, k = 3) {
+  const run = async (tx: Query) => {
+    // only `%` uses the GIN trigram index; its threshold is a setting, local to this transaction (safe on a pooled client)
+    await tx.query(`select set_config('pg_trgm.similarity_threshold', '0.2', true)`);
+    return (await tx.query<{ incoming: string; reply: string }>(`
+      select m.text as incoming, r.text as reply from activity_log a
+      join messages r on r.id = a.entity_id and r.shop_id = $1
+      join messages m on m.id = r.reply_to and m.shop_id = $1
+      where a.shop_id = $1 and a.kind = 'reply_sent' and a.entity = 'messages' and r.text is not null and m.text % $2
+      order by similarity(m.text, $2) desc, a.id desc limit $3`, [shopId, text, k])).rows;
+  };
+  return "transaction" in q ? (q as Db).transaction(run) : run(q); // inside a caller's transaction the setting lasts until it ends
+}
+
 /** Resolve (or create) the customer and store the incoming message as `new`. */
 export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessage) {
   const ref = m.sender ?? "unknown"; // shortcut: sender-less messages share one customer; adapters should always set sender
@@ -134,8 +195,34 @@ export async function finishMessage(
 ) {
   await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::text::jsonb where id = $1`,
     [messageId, status, ai?.label ?? null, ai ? "ai" : null, JSON.stringify(json)]);
-  // a complaint needs a look but still gets its fixed apology draft (sent only on the seller's tap)
-  if ((status === "processed" || ai?.label === "complaint") && ai?.draft) await addDraft(q, messageId, ai.draft);
+  // a complaint or an ungrounded draft needs a look but still gets its fixed safe draft (sent only on the seller's tap)
+  const fixed = ai?.label === "complaint" || json.reason === "ungrounded_draft";
+  if ((status === "processed" || fixed) && ai?.draft) await addDraft(q, messageId, ai.draft);
+}
+
+/**
+ * Live accuracy over the last `days` (P31): incoming messages the AI labelled, how many of those the seller relabelled,
+ * and AI-created orders the seller changed or cancelled. Simulator messages and undone seller rows are never counted.
+ * AI labels are not in activity_log, so `labelled` reads messages: ai_json keeps the AI's label after a relabel.
+ */
+export async function aiAccuracy(q: Query, shopId: string, days = 7) {
+  const { rows } = await q.query<{ labelled: number; relabelled: number; fixed_orders: number }>(`
+    with ai as (
+      select id from messages where shop_id = $1 and direction = 'in' and channel <> 'simulator'
+        and created_at > now() - make_interval(days => $2::int)
+        and (label_by = 'ai' or ai_json->'ai'->>'label' is not null))
+    select (select count(*) from ai)::int as labelled,
+      (select count(distinct a.entity_id) from activity_log a join ai on ai.id = a.entity_id
+        where a.shop_id = $1 and a.actor = 'seller' and a.kind = 'label_changed'
+          and not exists (select 1 from activity_log u where u.undoes = a.id))::int as relabelled,
+      -- a seller cancel of an AI order counts as a correction (proxy: the app has no seller order edit yet)
+      (select count(distinct a.entity_id) from activity_log a
+        where a.shop_id = $1 and a.actor = 'seller' and a.kind in ('order_changed', 'order_cancelled') and a.entity = 'orders'
+          and a.created_at > now() - make_interval(days => $2::int)
+          and not exists (select 1 from activity_log u where u.undoes = a.id)
+          and exists (select 1 from activity_log c where c.shop_id = $1 and c.entity_id = a.entity_id
+                        and c.kind = 'order_created' and c.actor = 'ai'))::int as fixed_orders`, [shopId, days]);
+  return rows[0];
 }
 
 /** Outgoing `draft` reply to a message; sent only on the seller's tap. */

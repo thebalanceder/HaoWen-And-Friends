@@ -107,6 +107,7 @@ describe("runSetupTurn (pure, writes nothing to DB)", () => {
           business_type: null,
           language: "ms",
           tone_examples: [],
+          facts: [],
           unanswered_hours: 3,
           lead_time_days: 1,
           telegram_enabled: false,
@@ -218,6 +219,7 @@ describe("saveShopConfig + loadShopConfig + plan reflection (PGlite)", () => {
       business_type: "made_to_order",
       language: "ms",
       tone_examples: ["Boleh kak, siap esok!", "Terima kasih ya", "Nanti saya hantar lokasi"],
+      facts: ["Halal, home kitchen"],
       unanswered_hours: 3,
       lead_time_days: 1,
       telegram_enabled: false,
@@ -251,6 +253,9 @@ describe("saveShopConfig + loadShopConfig + plan reflection (PGlite)", () => {
     expect(loaded!.tone_examples).toHaveLength(3);
     expect(loaded!.items[0].recipe).toEqual([{ ingredient: "Santan", qty_per_unit: 0.5 }]);
     expect(loaded!.ingredients[0].cost_per_buy_unit).toBe(5);
+    expect(loaded!.facts).toEqual(["Halal, home kitchen"]);
+    await saveShopConfig(db, OWNER_A, { ...config, facts: ["Pickup: Taman Melati LRT"] }, { shopId: saved.shopId });
+    expect((await loadShopConfig(db, OWNER_A, saved.shopId))!.facts).toEqual(["Pickup: Taman Melati LRT"]);
 
     const sessions = await db.query(`select shop_id, saved_at from setup_sessions where shop_id = $1`, [saved.shopId]);
     expect(sessions.rows).toHaveLength(1);
@@ -270,6 +275,7 @@ describe("saveShopConfig + loadShopConfig + plan reflection (PGlite)", () => {
       business_type: "made_to_order",
       language: "ms",
       tone_examples: [],
+      facts: [],
       unanswered_hours: 3,
       lead_time_days: 1,
       telegram_enabled: false,
