@@ -201,6 +201,8 @@ end $$;
 -- Copies every demo template shop (is_demo, no owner) with all its rows to user_id,
 -- expiring in 24h. Timestamps shift by the template's age so "tomorrow" stays tomorrow;
 -- pickups shift by whole MYT days only, so a 10:00 pickup stays 10:00.
+-- Each pickup keeps its day offset from the template's creation day (seed: all tomorrow), so
+-- clones show pickups only on tomorrow. No clamp: a template order seeded N days out stays N days out.
 -- Returns the new shop ids. A signed-in user may clone only for themself.
 create function clone_demo_shop(user_id uuid) returns setof uuid
   language plpgsql security definer set search_path = public as $$
