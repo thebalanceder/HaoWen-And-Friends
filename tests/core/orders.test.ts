@@ -81,15 +81,27 @@ describe("checkDraft (P28)", () => {
       "Seri muka pandan RM12", "Karipap 9 ringgit sepek",
       "RM12 untuk seri muka", "Harga RM10 se kotak", "Karipap RM8. RM12 untuk seri muka", // shapes the old rule allowed
       "Seri muka pandan ialah RM12", "Kuih bahulu ialah RM8", "Karipap habis, bahulu ialah RM8", "Karipap ialah adalah RM8",
+      "Kek lapis RM10", "Bahulu lapis RM10", "Mini karipap RM8", "bahulu karipap RM8", "Roti sm RM12", // off-menu word before a name
     ])("rejects any other shape: %s", (d) => expect(checkDraft(d, pandan)).toEqual(ungrounded));
     it.each(["Karipap RM8 sepek", "Seri muka pandan: RM15", "Jumlah RM24 ya kak", "Seri muka pandan RM15, seri muka RM12",
       "Karipap 8 ringgit sepek", "Karipap RM8, total RM32", "Kuih seri muka (RM12)", "Karipap @ RM8", "Semua = RM24",
-      "harga karipap ialah RM8", "Karipap adalah RM8 sepek", "Seri muka pandan: cuma RM15"])(
+      "harga karipap ialah RM8", "Karipap adalah RM8 sepek", "Seri muka pandan: cuma RM15", "Ada kak, karipap RM8", "Harga karipap RM8"])(
       "passes an item price or a stated total: %s", (d) => expect(checkDraft(d, pandan).reason).toBeNull());
     it("leaves a draft with no price unchanged", () =>
       expect(checkDraft("Kuih bahulu tak ada kak, kami semak dulu ya", menu)).toEqual({ draft: "Kuih bahulu tak ada kak, kami semak dulu ya", reason: null }));
     it("still fails safe on a fraction read as a date", () =>
       expect(checkDraft("Karipap RM8, 1/2 kotak pun boleh", menu)).toEqual(ungrounded));
+    it("an alias two items share passes only a price both have", () => {
+      const shared = { prices: [], items: [{ names: ["Kuih A", "kuih"], price: 5 }, { names: ["Kuih B", "kuih"], price: 6 }] };
+      expect(checkDraft("Kuih RM5", shared)).toEqual(ungrounded);
+      expect(checkDraft("Kuih A RM5", shared).reason).toBeNull();
+    });
+    const shirt = { prices: [], items: [...menu.items, { names: ["Kemeja biru (M)"], price: 25 }] };
+    it.each(["Ok sis, nak kemeja biru (M) RM25 ya", "Boleh kak, ambil karipap RM8", "Tambah 1 karipap RM8",
+      "Ok sis, Ayu kira 3 helai Kemeja biru (M) RM25"])("passes a name after a filler word or a quantity: %s", (d) =>
+      expect(checkDraft(d, shirt).reason).toBeNull());
+    it.each(["3 helai Kemeja biru (M) RM75", "2 bahulu karipap RM8", "2 kotak kek lapis RM10"])(
+      "a quantity still needs the unit price and a menu name: %s", (d) => expect(checkDraft(d, shirt)).toEqual(ungrounded));
   });
 });
 

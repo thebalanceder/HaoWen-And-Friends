@@ -126,7 +126,8 @@ const sen = (n: number) => Math.round(n * 100);
 /** Every amount ("RM x", "x ringgit") and numeric date in the draft must be grounded, else the fallback replaces it and the
  *  seller reviews. Strict whitelist: an amount passes only in one of two shapes, with only spaces or `: - = ( @` between:
  *  - "<item name or alias> RM<price>", the longest name ending there ("seri muka pandan"), at that item's DB price;
- *    one connector word may sit between them ("karipap ialah RM8"): ialah, adalah, is, cuma, hanya, only;
+ *    one connector word may sit between them ("karipap ialah RM8"): ialah, adalah, is, cuma, hanya, only; the name must
+ *    start the draft, follow punctuation, or follow one filler word ("nak", "kak", "harga"...) or a quantity ("3 helai kemeja RM25": still the unit price);
  *  - "jumlah|total|semua RM<x>", at one of this customer's order totals.
  *  Anything else ("RM12 untuk seri muka", "Harga RM10", "kuih bahulu RM10") goes to review: the safe side.
  *  Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked. */
@@ -142,9 +143,12 @@ export function checkDraft(draft: string, allowed: Grounding): { draft: string; 
     const head = draft.slice(0, i).replace(/[\s:\-=(@]*$/, "").toLowerCase();
     if (/(?<![\p{L}\d])(?:jumlah|total|semua)$/u.test(head)) return totals.has(v);
     const name = head.replace(/(?<![\p{L}\d])(?:ialah|adalah|is|cuma|hanya|only)$/u, "").replace(/[\s:\-=(@]*$/, "");
-    const ends = names.filter((x) => name.endsWith(x.n) && !/[\p{L}\d]$/u.test(name.slice(0, name.length - x.n.length)));
+    // the name starts the draft, follows punctuation, or follows one known word: "kek lapis RM10" is an off-menu item
+    const ends = names.filter((x) => name.endsWith(x.n) &&
+      /(?:^|[.,!?:;\-\n]|(?<![\p{L}\d])(?:harga|price|ada|dan|and|kak|akak|sis|bro|abang|ya|ye|yer|ok|okay|untuk|for|nak|mahu|mau|ambil|order|beli|boleh|dah|ni|tu|the|a|satu|se)\s|(?<![\p{L}\d.,])\d+\s+(?:(?:helai|kotak|pek|biji|pcs|keping|bekas|balang|botol|unit|set|pasang)\s+)?)\s*$/u.test(name.slice(0, name.length - x.n.length)));
     const len = Math.max(0, ...ends.map((x) => x.n.length));
-    return ends.some((x) => x.n.length === len && x.price === v); // two items sharing an alias: either price
+    const tied = ends.filter((x) => x.n.length === len);
+    return tied.length > 0 && tied.every((x) => x.price === v); // two items sharing an alias: only a price both have
   });
   const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
   const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
