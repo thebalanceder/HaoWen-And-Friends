@@ -7,16 +7,16 @@ import { ingest, relabel, toNormalized } from "./inbox";
 import { currentShopId } from "./shop";
 
 export type PasteResult =
-  | { ok: true; added: number; failed: number }
+  | { ok: true; added: number; failed: number; paused: number; noCredit: number }
   | { ok: false; error: "empty" | "needs_sender" | "save_failed" };
 
 export async function pasteMessages(text: string, fromWho?: string): Promise<PasteResult> {
   const n = toNormalized(String(text ?? ""), fromWho ? String(fromWho) : undefined, new Date());
   if (!n.ok) return n;
   try {
-    const { ok, failed } = await ingest(serverDb(), await currentShopId(), n.messages);
+    const { ok, failed, paused, noCredit } = await ingest(serverDb(), await currentShopId(), n.messages);
     revalidatePath("/inbox");
-    return { ok: true, added: ok, failed };
+    return { ok: true, added: ok, failed, paused, noCredit };
   } catch (e) {
     console.error("inbox: paste failed", e);
     return { ok: false, error: "save_failed" };

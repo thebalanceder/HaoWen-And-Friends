@@ -120,6 +120,10 @@ export function PasteBox({ lang, names }: { lang: Lang; names: string[] }) {
 
 function message(r: PasteResult, s: (k: StringKey) => string): string {
   if (!r.ok) return s(r.error === "empty" ? "paste.empty" : r.error === "needs_sender" ? "paste.needs_sender" : "paste.error");
-  const added = `${r.added} ${s("paste.added")}.`;
-  return r.failed ? `${added} ${r.failed} ${s("paste.not_read")}` : added;
+  const parts = [`${r.added} ${s("paste.added")}.`];
+  if (r.failed) parts.push(`${r.failed} ${s("paste.not_read")}`);
+  // #123: a paused message is saved but unread; out of credit is said plainly, not as "try again"
+  if (r.noCredit) parts.push(`${r.noCredit} ${s("paste.no_credit")}`);
+  if (r.paused - r.noCredit > 0) parts.push(`${r.paused - r.noCredit} ${s("paste.paused")}`);
+  return parts.join(" ");
 }

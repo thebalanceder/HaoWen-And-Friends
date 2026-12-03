@@ -89,6 +89,9 @@ const dict = {
   "paste.reading": { ms: "Sedang baca", en: "Reading" },
   "paste.added": { ms: "mesej masuk", en: "messages in" },
   "paste.not_read": { ms: "belum dibaca AI. Ia kekal di sini untuk dicuba lagi.", en: "not read by the AI yet. They stay here for a retry." },
+  "paste.paused": { ms: "disimpan, tetapi AI berhenti sekejap. Ia menunggu di Perlu semak.", en: "saved, but the AI paused. They wait in Needs a look." },
+  "paste.no_credit": { ms: "disimpan, tetapi kredit AI sudah habis. Ia menunggu di Perlu semak.", en: "saved, but AI credit is used up. They wait in Needs a look." },
+  "credit.hint": { ms: "Mesej baru menunggu di Perlu semak sehingga kredit ditambah.", en: "New messages wait in Needs a look until credit is topped up." },
   "paste.empty": { ms: "Tiada mesej untuk ditampal.", en: "Nothing to paste." },
   "paste.needs_sender": { ms: "Pilih daripada siapa dulu.", en: "Pick who it's from first." },
   "paste.error": { ms: "Tak dapat simpan. Cuba lagi.", en: "Couldn't save. Try again." },
@@ -163,6 +166,9 @@ const dict = {
   "reason.ungrounded_draft": { ms: "Draf sebut harga atau tarikh yang tiada dalam menu. Semak dulu.", en: "The draft quoted a price or date that isn't on your menu. Check it first." },
   "reason.target_closed": { ms: "Tempahan ini sudah ditutup. Pilih tempahan lain.", en: "That order was closed. Pick another one." },
   "reason.ai_paused": { ms: "AI berhenti sekejap. Ia akan cuba lagi.", en: "The AI paused. It will try again." },
+  "reason.no_credit": { ms: "Kredit AI sudah habis. Mesej masih disimpan.", en: "AI credit used up. Messages are still saved." },
+  "reason.rate_limit": { ms: "AI sibuk sekarang. Cuba lagi sekejap.", en: "The AI is busy right now. Try again in a moment." },
+  "reason.timeout": { ms: "AI ambil masa terlalu lama. Cuba lagi.", en: "The AI took too long. Try again." },
   "reason.unknown": { ms: "AI tak dapat urus mesej ini.", en: "The AI couldn't handle this message." },
 
   // orders (P07)

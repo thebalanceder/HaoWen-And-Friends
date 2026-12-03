@@ -10,26 +10,24 @@ import type { PlanResult } from "@/lib/schemas";
 import { serverDb } from "@/lib/serverDb";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { AutoRefresh } from "../inbox/AutoRefresh";
+import { CreditBanner } from "../inbox/CreditBanner";
 import { day, pickup, rm, when } from "../inbox/format";
+import { creditOut } from "../inbox/inbox";
 import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
 import { DraftReply } from "./DraftReply";
 import { PickOrder } from "./PickOrder";
+import { reasonKey } from "./reasons";
 import { loadTonight, planDate, type ApproveItem, type LookItem, type Tonight } from "./tonight";
 
 export const metadata: Metadata = { title: "Tonight · KedaiAgent" };
 export const dynamic = "force-dynamic";
 
-const REASONS = new Set([
-  "ambiguous_order", "no_open_order", "unknown_item", "not_enough_stock", "low_confidence", "no_items", "no_pickup", "complaint",
-  "ungrounded_draft", "target_closed",
-]);
-const reasonKey = (l: LookItem): StringKey =>
-  l.status === "ai_paused" ? "reason.ai_paused" : REASONS.has(l.reason) ? (`reason.${l.reason}` as StringKey) : "reason.unknown";
-
-async function load(shopId: string, date: string): Promise<Tonight | null> {
+async function load(shopId: string, date: string): Promise<(Tonight & { noCredit: boolean }) | null> {
   try {
-    return await loadTonight(serverDb(), shopId, date);
+    const db = serverDb();
+    const [tonight, noCredit] = await Promise.all([loadTonight(db, shopId, date), creditOut(db, shopId)]);
+    return { ...tonight, noCredit };
   } catch (e) {
     console.error("tonight: load failed", e);
     return null;
@@ -63,6 +61,7 @@ export default async function TonightPage({ searchParams }: { searchParams: Prom
           </Card>
         ) : (
           <>
+            {data.noCredit ? <CreditBanner lang={lang} /> : null}
             <Section title={s("tonight.approve")} count={data.approve.length}>
               {data.approve.length === 0 ? (
                 <Empty>{s("tonight.approve_empty")}</Empty>
@@ -167,7 +166,7 @@ function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: stri
       <Bubble>{item.text ?? t(lang, "inbox.image")}</Bubble>
       <p className="flex items-start gap-2">
         <Icon name="eye" className="mt-0.5 size-4 shrink-0 text-look" />
-        <span>{t(lang, reasonKey(item))}</span>
+        <span>{t(lang, reasonKey(item.status, item.reason))}</span>
       </p>
       {item.want.length > 0 ? (
         <p className="text-sm text-muted break-words">
