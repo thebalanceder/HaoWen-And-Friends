@@ -3,6 +3,7 @@
 import { tomorrowMY } from "@/lib/demo";
 import type { Db, Query } from "@/lib/orders";
 import { buildPlan, type PlanData } from "@/lib/plan";
+import { loadDrafts, type Draft } from "@/lib/replies";
 import { AiResult, type Channel, type PlanResult } from "@/lib/schemas";
 import { b1Fixes, runFix, type FixResult, type OrderFixes } from "../orders/fix";
 import { jsonObject, loadOrderCards, type OrderCard } from "../orders/orders";
@@ -98,28 +99,10 @@ export async function pickOrder(
   return runFix(() => fixes.resolveChange(db, shopId, messageId, orderId));
 }
 
-export type ApproveItem = {
-  id: string;
-  customerId: string;
-  customer: string;
-  text: string;
-  question: string | null; // the customer's message it answers
-  simulated: boolean; // AGENTS.md rule 8: labelled in the UI
-};
+export type ApproveItem = Draft;
 
-/** Draft replies waiting on the seller's tap, oldest first (the longest wait on top). Approving is P08. */
-export async function loadApprove(q: Query, shopId: string): Promise<ApproveItem[]> {
-  const { rows } = await q.query<{ id: string; customer_id: string; display_name: string; text: string | null;
-    question: string | null; channel: Channel }>(`
-    select d.id, d.customer_id, c.display_name, d.text, m.text as question, d.channel
-    from messages d join customers c on c.id = d.customer_id left join messages m on m.id = d.reply_to
-    where d.shop_id = $1 and d.direction = 'out' and d.status = 'draft'
-    order by d.sent_at, d.created_at`, [shopId]);
-  return rows.map((r) => ({
-    id: r.id, customerId: r.customer_id, customer: r.display_name, text: r.text ?? "", question: r.question,
-    simulated: r.channel === "simulator",
-  }));
-}
+/** Draft replies waiting on the seller's tap, oldest first (the longest wait on top), prices filled from the DB. */
+export const loadApprove = (q: Query, shopId: string): Promise<ApproveItem[]> => loadDrafts(q, shopId);
 
 export type Tonight = { date: string; plan: PlanResult; look: LookItem[]; approve: ApproveItem[] };
 
