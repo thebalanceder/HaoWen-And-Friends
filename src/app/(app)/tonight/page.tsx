@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 
 const REASONS = new Set([
   "ambiguous_order", "no_open_order", "unknown_item", "not_enough_stock", "low_confidence", "no_items", "no_pickup", "complaint",
+  "ungrounded_draft", "target_closed",
 ]);
 const reasonKey = (l: LookItem): StringKey =>
   l.status === "ai_paused" ? "reason.ai_paused" : REASONS.has(l.reason) ? (`reason.${l.reason}` as StringKey) : "reason.unknown";
