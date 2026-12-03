@@ -26,6 +26,17 @@ export function pgDb(sql: Pg): Db {
   };
 }
 
+/** #90: rows written before #78 hold jsonb STRING scalars ("{\"reason\":...}"); unwrap them in place.
+ *  Idempotent: the `where` makes it a no-op on clean rows. serverDb runs it once per server instance, so every
+ *  deploy repairs whatever DB it points at with no manual SQL step. */
+export async function repairJsonb(db: Db): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const [table, col] of [["messages", "ai_json"], ["activity_log", "before"], ["activity_log", "after"],
+      ["setup_sessions", "transcript"], ["setup_sessions", "draft"]])
+      await tx.query(`update ${table} set ${col} = (${col} #>> '{}')::jsonb where jsonb_typeof(${col}) = 'string'`);
+  });
+}
+
 let client: Db | undefined; // one pool per server instance
 export function serverDb(): Db {
   if (client) return client;
@@ -33,5 +44,8 @@ export function serverDb(): Db {
   if (!url) throw new Error("DATABASE_URL is not set (.env.local)");
   // prepare: false — Supabase's transaction pooler (port 6543) can't keep prepared statements
   // max: 1, idle_timeout: 20 — each serverless instance holds one short-lived connection so the pooler isn't exhausted
-  return (client = pgDb(postgres(url, { prepare: false, max: 1, idle_timeout: 20 })));
+  client = pgDb(postgres(url, { prepare: false, max: 1, idle_timeout: 20 }));
+  // queued first (pgDb runs one at a time), so later queries see repaired rows; a failure must not take the app down
+  repairJsonb(client).catch((e) => console.error("repairJsonb failed (#90)", e));
+  return client;
 }
