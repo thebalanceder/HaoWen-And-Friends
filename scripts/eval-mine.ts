@@ -21,5 +21,5 @@ if (rows.length === 0) console.log("// no relabelled demo-shop messages yet");
 rows.forEach((r, i) => {
   const shop = r.business_type === "sell_from_stock" ? "B" : "K";
   const id = `R${String(i + 1).padStart(2, "0")}`;
-  console.log(`  { id: "${id}", shop: ${shop}, text: ${JSON.stringify(r.text)}, expect: [label("${r.seller}")] }, // AI said ${r.ai ?? "?"}`);
+  console.log(`  { id: "${id}", shop: ${shop}, cat: "correctness", text: ${JSON.stringify(r.text)}, expect: [label("${r.seller}")] }, // AI said ${r.ai ?? "?"}`);
 });
