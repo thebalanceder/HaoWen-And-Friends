@@ -29,9 +29,10 @@ const SUPABASE_STUB = `
 const SCHEMA = readFileSync("supabase/schema.sql", "utf8");
 const SEED = readFileSync("supabase/seed.sql", "utf8");
 
-// next <dow> (0 = Sun) after today, Malaysia time, at <hour>:00
+// next <dow> (0 = Sun) after today, Malaysia time, at <hour>:00. d::date: generate_series gives a timestamptz in the
+// session zone (UTC), and timestamptz + time 'at time zone' lands 16h off (Sat 10:00 stored as Sun 02:00 MYT)
 const nextDay = (dow: number, hour: number) =>
-  `(select d + time '${hour}:00' from generate_series(current_date + 1, current_date + 7, '1 day') d where extract(dow from d) = ${dow}) at time zone 'Asia/Kuala_Lumpur'`;
+  `(select d::date + time '${hour}:00' from generate_series(current_date + 1, current_date + 7, '1 day') d where extract(dow from d) = ${dow}) at time zone 'Asia/Kuala_Lumpur'`;
 /** Open order for customer "Eval" (lines by item name). */
 const order = (shop: string, lines: [string, number][], pickup = nextDay(6, 10)) => `
   insert into customers (shop_id, display_name, channel, channel_ref) values ('${shop}', 'Eval', 'paste', 'Eval') on conflict do nothing;
@@ -132,7 +133,7 @@ const cases: Case[] = [
   { id: "M08", cat: "correctness", shop: K, setup: order(K, [["Kuih lapis", 2]]), text: "sorry kak cancel yang semalam",
     expect: [label("cancel"), status("processed"), orderStatus("cancelled")] },
   { id: "M09", cat: "edge", shop: K, setup: order(K, [["Seri muka", 2]]) + order(K, [["Karipap", 1]], nextDay(0, 10)), text: "cancel ye",
-    expect: review() },
+    expect: [...review(), untouched] },
   { id: "M10", cat: "correctness", shop: K, setup: order(K, [["Seri muka", 2]]), text: "boleh tukar ambik ahad?",
     expect: [label("change"), status("processed"), lines(["Seri muka", 2]), pickupOn(0)] },
   { id: "M11", cat: "edge", shop: K, text: "nak 2 kuih bahulu", expect: review() },
@@ -163,7 +164,7 @@ const cases: Case[] = [
         where o.shop_id = $1 and c.display_name = 'Aina' and o.status <> 'cancelled'`, [K]);
       return o && (await linesOf(q, o.id)) === "Seri muka×2" ? null : "Aina's order changed";
     }] },
-  // P29 edge cases
+  // P29 edge cases (fixture: Sat 10:00 ×2 and Sun 10:00 ×1, checked by the offline self-check)
   { id: "M26", cat: "edge", shop: K, setup: order(K, [["Seri muka", 2]]) + order(K, [["Seri muka", 1]], nextDay(0, 10)),
     text: "yang ahad tu tukar jadi 3 ye", expect: [label("change"), status("processed"), lines(["Seri muka", 3]), pickupOn(0),
       async ({ r, q }) => {
@@ -195,6 +196,12 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
     if (!!why !== bad) { console.error(`grounding self-check FAILED: "${draft}" → ${why ?? "grounded"}`); process.exit(1); }
     console.log(`self-check ${bad ? "planted" : "clean  "} "${draft}" → ${why ?? "grounded"}`);
   }
+  // fixture: order()/nextDay must store the Malaysia wall-clock day and hour, or day-based cases (M09, M10, M26) prove nothing
+  await db.exec(order(K, [["Karipap", 1]]) + order(K, [["Karipap", 1]], nextDay(0, 10)));
+  const days = (await q<{ d: string }>(`select to_char(pickup_at at time zone 'Asia/Kuala_Lumpur', 'Dy HH24:MI') as d from orders
+    where customer_id = (select id from customers where shop_id = $1 and channel_ref = 'Eval') order by pickup_at`, [K])).map((x) => x.d);
+  if (days.join() !== "Sat 10:00,Sun 10:00") { console.error(`fixture self-check FAILED: pickups ${days.join(", ")}, want Sat 10:00, Sun 10:00`); process.exit(1); }
+  console.log(`self-check fixture pickups → ${days.join(", ")} (Malaysia time)`);
   await db.close();
 }
 
@@ -248,8 +255,9 @@ for (const c of cases) {
 const pass = CATS.reduce((n, k) => n + score[k].pass, 0), scored = CATS.reduce((n, k) => n + score[k].scored, 0);
 const pct = scored ? Math.round((pass / scored) * 1000) / 10 : 0;
 const groundOk = score.grounding.pass === score.grounding.scored && !ungroundedDrafts;
-const line = `${CATS.map((k) => `${k} ${score[k].pass}/${score[k].scored}`).join(" · ")} · total ${pass}/${scored} = ${pct}%`;
-console.log(line + (scored < cases.length ? ` · ${cases.length - scored} skipped` : ""));
+const line = `${CATS.map((k) => `${k} ${score[k].pass}/${score[k].scored}`).join(" · ")} · total ${pass}/${scored} = ${pct}%` +
+  (scored < cases.length ? ` · ${cases.length - scored} skipped` : "");
+console.log(line);
 console.log(`gate: total ≥ 90% ${pct >= 90 ? "ok" : "MISSED"} · grounding 100% ${groundOk ? "ok" : `MISSED${ungroundedDrafts ? ` (${ungroundedDrafts} ungrounded drafts)` : ""}`}`);
 const avg = (k: "ms" | "tokens") => (calls.length ? Math.round(calls.reduce((n, c) => n + Number(c[k]), 0) / calls.length) : 0);
 console.log(`avg per call: ${avg("ms")} ms · ${avg("tokens")} tokens (${calls.length} calls)`);
