@@ -134,6 +134,22 @@ export function checkDraft(draft: string, allowed: Grounding): { draft: string; 
   return amountsOk && isoOk && dmOk ? { draft, reason: null } : { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
 }
 
+/** The seller's approved replies (P33): `reply_sent` rows point at the sent reply, whose `reply_to` is the incoming message.
+ *  Up to k pairs from this shop whose incoming text is most like `text` (trigram similarity above 0.2), best first. */
+export async function similarReplies(q: Query, shopId: string, text: string, k = 3) {
+  const run = async (tx: Query) => {
+    // only `%` uses the GIN trigram index; its threshold is a setting, local to this transaction (safe on a pooled client)
+    await tx.query(`select set_config('pg_trgm.similarity_threshold', '0.2', true)`);
+    return (await tx.query<{ incoming: string; reply: string }>(`
+      select m.text as incoming, r.text as reply from activity_log a
+      join messages r on r.id = a.entity_id and r.shop_id = $1
+      join messages m on m.id = r.reply_to and m.shop_id = $1
+      where a.shop_id = $1 and a.kind = 'reply_sent' and a.entity = 'messages' and r.text is not null and m.text % $2
+      order by similarity(m.text, $2) desc, a.id desc limit $3`, [shopId, text, k])).rows;
+  };
+  return "transaction" in q ? (q as Db).transaction(run) : run(q); // inside a caller's transaction the setting lasts until it ends
+}
+
 /** Resolve (or create) the customer and store the incoming message as `new`. */
 export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessage) {
   const ref = m.sender ?? "unknown"; // shortcut: sender-less messages share one customer; adapters should always set sender

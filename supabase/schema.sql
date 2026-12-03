@@ -1,6 +1,8 @@
 -- KedaiAgent schema. Source: docs/spec/04-Backend-Schema.md + SPEC.md "Schema changes".
 -- Shared contract: changes only through B1. RLS + seed come in P03.
 
+create extension if not exists pg_trgm;     -- similarity() for similarReplies (P33); built in on Supabase
+
 create table shops (
   id uuid primary key default gen_random_uuid(),
   owner_user_id uuid,                       -- null for demo shops
@@ -76,6 +78,7 @@ create table messages (
   created_at timestamptz not null default now()
 );
 create index on messages (shop_id, customer_id, sent_at desc);
+create index on messages using gin (text gin_trgm_ops); -- trigram search on incoming text (P33)
 
 create table orders (
   id uuid primary key default gen_random_uuid(),
