@@ -1,6 +1,6 @@
 // processMessage: the main seam. Store the message, one ILMU call, zod, then deterministic rules in orders.ts.
 import { AiInvalid, AiPaused, callJson } from "./ilmu";
-import { applyAi, asksOrderStatus, complaint, finishMessage, loadItems, namesOtherCustomer, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
+import { applyAi, asksOrderStatus, complaint, COMPLAINT_REPLY,finishMessage, loadItems, namesOtherCustomer, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
 function noDb(): Db {
@@ -20,10 +20,12 @@ export function weekDays(now: Date): string[] {
   });
 }
 
-/** A past order gone wrong ("semalam kurang 1 kotak"): a complaint, never an order edit (#78). "kurangkan" (reduce) is a change. */
+/** A past order gone wrong ("semalam kurang 1 kotak"): a complaint, never an order edit (#78). "kurangkan" (reduce) is a change.
+ *  Both words must sit in one clause: "tadi dah order, nak kurang manis" is not a problem (#92). */
 export const reportsProblem = (text: string | null | undefined) =>
-  /\b(semalam|smlm|kelmarin|yesterday|tadi)\b/i.test(text ?? "") &&
-  /\b(kurang|tak cukup|tk cukup|x cukup|missing|short|rosak|basi)\b/i.test(text ?? "");
+  (text ?? "").split(/[,.;!?\n]|\b(?:tapi|but|dan|and|lepas tu|then)\b/i).some((c) =>
+    /\b(semalam|smlm|kelmarin|yesterday|tadi)\b/i.test(c) &&
+    /\b(kurang|tak cukup|tk cukup|x cukup|missing|short|rosak|basi)\b/i.test(c));
 
 async function buildPrompt(q: Query, shopId: string, customerId: string, m: NormalizedMessage) {
   const items = await loadItems(q, shopId);
@@ -70,7 +72,7 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
   }
 
   // the model reads "kurang 1 kotak" as add 1; a reported problem must never edit or create an order
-  if ((ai.label === "change" || ai.label === "order") && reportsProblem(m.text)) ai = { ...ai, label: "complaint", lines: [], change: null };
+  if ((ai.label === "change" || ai.label === "order") && reportsProblem(m.text)) ai = { ...ai, label: "complaint", lines: [], change: null, draft: COMPLAINT_REPLY }; // model draft confirms the wrong edit (#89)
 
   const finish = async (q: Query, o: Outcome) => {
     await finishMessage(q, messageId, o.status, o.draft ? { ...ai, draft: o.draft } : ai, { ai, reason: o.reason, items: o.items, candidate_order_ids: o.candidate_order_ids });

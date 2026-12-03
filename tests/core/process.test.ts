@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiInvalid, AiPaused, callJson } from "@/lib/ilmu";
 import { processMessage, reportsProblem } from "@/lib/process";
 import { undo } from "@/lib/undo";
+import { COMPLAINT_REPLY } from "@/lib/orders";
 import { ProcessResult } from "@/lib/schemas";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
@@ -281,8 +282,20 @@ describe("processMessage", () => {
     expect(await lines(AINA_ORDER)).toEqual(before);
   });
 
+  it("relabeling to complaint drops the model's change draft for the fixed apology (#89)", async () => {
+    const res = await run(KUIH, "complaint-as-change.json"); // model draft: "Baik Aina, tambah 1 kotak seri muka ya."
+    const modelDraft = fx("complaint-as-change.json").ai.draft;
+    expect(await draftOf(res.message_id)).toBe(COMPLAINT_REPLY);
+    expect(res.ai?.draft).toBe(COMPLAINT_REPLY);
+    const m = await one<any>(`select ai_json from messages where id = $1`, [res.message_id]);
+    expect(m.ai_json.ai.draft).not.toBe(modelDraft);
+  });
+
   it("reportsProblem: past + short/missing/spoiled, not a reduce request or plain change", () => {
     for (const t of ["semalam kurang 1 kotak 😡", "yesterday short 1 box", "kuih tadi rosak", "smlm tak cukup 2"]) expect(reportsProblem(t)).toBe(true);
     for (const t of ["kurangkan 1 kotak", "kurang 1 ye", "sorry kak cancel yang semalam", "tukar jadi 3", undefined]) expect(reportsProblem(t)).toBe(false);
+    // past word and shortfall word in different clauses: not a reported problem (#92)
+    for (const t of ["tadi saya dah order 2 kotak, nak yang kurang manis ya", "semalam lupa nak order. hari ni nak 2 kotak kurang pedas",
+      "tadi call tak dapat tapi nak tambah 1 kotak kalau stok tak cukup takpe"]) expect(reportsProblem(t)).toBe(false);
   });
 });
