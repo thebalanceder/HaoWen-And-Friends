@@ -117,17 +117,39 @@ export async function complaint(q: Query, shopId: string, customerId: string, me
 export const DRAFT_FALLBACK =
   "Terima kasih! Kami semak dulu dan balas sekejap lagi ya. / Thanks! We'll check and get back to you shortly.";
 
-/** What a draft may quote: DB menu prices and this customer's order totals (RM), and the 8 `weekDays` dates. */
-export type Grounding = { prices: number[]; dates?: string[] };
+/** What a draft may quote: each active menu item's own price (`items`, by name or alias), amounts it may quote on their own
+ *  (`prices`: this customer's order totals), and the 8 `weekDays` dates. */
+export type Grounding = { prices: number[]; items?: { names: string[]; price: number }[]; dates?: string[] };
 
-/** Every "RM x" amount and numeric date in the draft must be in `allowed`, else the fallback replaces it and the seller
- *  reviews. Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked. */
+const sen = (n: number) => Math.round(n * 100);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Every "RM x" amount and numeric date in the draft must be grounded, else the fallback replaces it and the seller reviews.
+ *  An amount is grounded if it is an order total, or the DB price of the menu item it is quoted with: the first item after
+ *  it in its clause when the clause names none before it ("RM12 untuk seri muka"), else the nearest item before it in the
+ *  draft ("Ada kuih lapis. Harga RM10"). A real price on the wrong item, or with no menu item before it, fails.
+ *  Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked.
+ *  shortcut: a line total ("seri muka 2 kotak RM24") passes only when it equals an order total, else it goes to review.
+ *  shortcut: an off-menu item after a menu item ("Lapis ada, bahulu RM10") takes that item's price; the checker has no
+ *  list of off-menu words, so add one if drafts start doing this. */
 export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
-  const cents = new Set(allowed.prices.map((p) => Math.round(p * 100)));
+  const totals = new Set(allowed.prices.map(sen));
+  const named = (allowed.items ?? []).flatMap((it) => it.names.flatMap((n) =>
+    [...draft.matchAll(new RegExp(`(?<![\\p{L}\\d])${escapeRe(n)}(?![\\p{L}\\d])`, "giu"))]
+      .map((m) => ({ at: m.index, end: m.index + m[0].length, price: sen(it.price) }))));
+  const cuts = [...draft.matchAll(/[!?;\n]|[.,](?!\d)/g)].map((m) => m.index + 1); // clause starts; "RM 8.00" / "RM 1,200" stay whole
+  const amountsOk = [...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)].every((m) => {
+    const v = sen(Number(m[1].replace(/,/g, "") + (m[2] ?? "")));
+    if (totals.has(v)) return true;
+    const start = Math.max(0, ...cuts.filter((c) => c <= m.index)), end = Math.min(draft.length, ...cuts.filter((c) => c > m.index));
+    const before = named.filter((n) => n.end <= m.index), after = named.filter((n) => n.at >= m.index && n.at < end);
+    const item = after.length && !before.some((n) => n.at >= start)
+      ? after.filter((n) => n.at === Math.min(...after.map((x) => x.at)))
+      : before.filter((n) => n.end === Math.max(...before.map((x) => x.end)));
+    return item.some((n) => n.price === v); // two items sharing an alias: either price
+  });
   const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
   const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
-  const amountsOk = [...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)]
-    .every((m) => cents.has(Math.round(Number(m[1].replace(/,/g, "") + (m[2] ?? "")) * 100)));
   const isoOk = (draft.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []).every((d) => days.includes(d));
   // "1/2 kotak" also reads as a date and goes to review: the safe side
   const dmOk = [...draft.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g)].every((m) => dayMonth.has(`${+m[1]}/${+m[2]}`));

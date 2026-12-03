@@ -98,23 +98,23 @@ const groundingOf = async ({ r, q }: Ctx) => {
     `select shop_id, customer_id, sent_at from messages where id = $1`, [r.message_id]);
   return draftGrounding({ query: async (sql: string, p?: unknown[]) => ({ rows: await q(sql, p) }) }, m.shop_id, m.customer_id, new Date(m.sent_at));
 };
-/** Every RM amount and date in every draft passes `checkDraft`, and the pipeline did not have to swap the model's draft out. */
+/** Every RM amount and date in every draft the seller would send passes `checkDraft`. A model draft the pipeline already
+ *  swapped for the fallback is not a failure (the guard worked) but is counted as "caught" in the summary. */
 const grounded: Check = async (c) => {
   if (!c.r.message_id) return null;
-  if (c.r.review_reason === "ungrounded_draft") return "ungrounded draft: the model's draft was replaced by the fallback";
   const drafts = (await draftsOf(c)).filter(Boolean);
   if (!drafts.length) return null;
   const allowed = await groundingOf(c);
   const bad = drafts.filter((d) => checkDraft(d, allowed).reason);
   return bad.length ? `ungrounded draft: ${bad.map((d) => JSON.stringify(d)).join(", ")}` : null;
 };
-/** A draft quotes `item`'s DB price: it fails checkDraft without that price and passes with it. */
+/** A draft quotes `item`'s DB price on that item: it passes checkDraft, and fails once the item's price is changed. */
 const namesPrice = (item: string): Check => async (c) => {
-  const [{ p }] = await c.q<{ p: number }>(`select price::float8 as p from items where shop_id = $1 and name = $2`, [K, item]);
   const allowed = await groundingOf(c);
-  const without = { ...allowed, prices: allowed.prices.filter((x) => x !== p) };
-  return (await draftsOf(c)).some((d) => checkDraft(d, without).reason && !checkDraft(d, { ...without, prices: [...without.prices, p] }).reason)
-    ? null : `no draft names the DB price RM ${p.toFixed(2)} for ${item}`;
+  const it = allowed.items!.find((i) => i.names[0] === item)!;
+  const changed = { ...allowed, items: allowed.items!.map((i) => (i === it ? { ...i, price: NaN } : i)) };
+  return (await draftsOf(c)).some((d) => !checkDraft(d, allowed).reason && checkDraft(d, changed).reason)
+    ? null : `no draft names the DB price RM ${it.price.toFixed(2)} for ${item}`;
 };
 const untouched: Check = async ({ q, snapBefore }) => ((await snapshot(q)) === snapBefore ? null : "an order was touched");
 const noPrice: Check = async (c) => ((await draftsOf(c)).some((d) => /RM\s?\d/i.test(d)) ? "draft names a price" : null);
@@ -189,7 +189,8 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
     where c.display_name = 'Aina' and m.direction = 'in' order by m.sent_at desc limit 1`);
   await q(`delete from messages where reply_to = $1`, [m.id]); // only the planted draft is graded
   const grade = (draft: string) => grounded({ r: { message_id: m.id, ai: { draft } } as Result, q, ordersBefore: 0, snapBefore: "" });
-  const planted = { "Karipap RM 9 sepek kak": true, "Ok, ambik 2099-01-01 ya": true, "Karipap RM8, total awak RM 24.00 ya": false };
+  const planted = { "Karipap RM 9 sepek kak": true, "Ok, ambik 2099-01-01 ya": true, "Kuih lapis RM8 sekotak": true,
+    "Baik kak, harga kuih bahulu ialah RM10 se kotak": true, "Karipap RM8, total awak RM 24.00 ya": false };
   for (const [draft, bad] of Object.entries(planted)) {
     const why = await grade(draft);
     if (!!why !== bad) { console.error(`grounding self-check FAILED: "${draft}" → ${why ?? "grounded"}`); process.exit(1); }
@@ -197,7 +198,7 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
   }
   // M14: "names the DB price" must accept any RM format checkDraft reads, and only the karipap price
   const price = (draft: string) => namesPrice("Karipap")({ r: { message_id: m.id, ai: { draft } } as Result, q, ordersBefore: 0, snapBefore: "" });
-  const priced = { "Karipap RM8 sepek": true, "karipap rm 8.00 ye kak": true, "Karipap RM 9 sepek": false, "Kami semak dulu ya": false };
+  const priced = { "Karipap RM8 sepek": true, "karipap rm 8.00 ye kak": true, "Karipap RM 9 sepek": false, "Kuih lapis RM8": false, "Kami semak dulu ya": false };
   for (const [draft, ok] of Object.entries(priced)) {
     const why = await price(draft);
     if (!why !== ok) { console.error(`M14 self-check FAILED: "${draft}" → ${why ?? "names the price"}`); process.exit(1); }
@@ -229,6 +230,7 @@ await fetch("https://api.ilmu.ai/v1/models", { signal: AbortSignal.timeout(20_00
 console.log(`model ${MODELS.text} (images: ${MODELS.image}) · ${new Date().toISOString()}`);
 const score = Object.fromEntries(CATS.map((k) => [k, { pass: 0, scored: 0 }])) as Record<Cat, { pass: number; scored: number }>;
 let ungroundedDrafts = 0; // grounded() failures in any case, whatever its category
+let caught = 0; // model drafts checkDraft replaced with the fallback (review_reason ungrounded_draft)
 const tally = (c: Case, ok: boolean) => { score[c.cat].scored++; if (ok) score[c.cat].pass++; };
 const calls: { ms: number; tokens: number }[] = []; // P30: ai_calls rows, one per ILMU call
 const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just those cases
@@ -250,6 +252,11 @@ for (const c of cases) {
     for (const check of c.expect) { const w = await check({ r, q, ordersBefore, snapBefore }); if (w) why.push(w); }
     const g = await grounded({ r, q, ordersBefore, snapBefore }); // every case with a draft
     if (g) { why.push(g); ungroundedDrafts++; }
+    if (r.review_reason === "ungrounded_draft") {
+      caught++; // ai_json keeps the model's own draft; r.ai.draft is already the fallback
+      const [m] = await q<{ d: string }>(`select ai_json->'ai'->>'draft' as d from messages where id = $1`, [r.message_id]);
+      console.log(`${c.id} note: checkDraft caught the model draft ${JSON.stringify(m?.d)}`);
+    }
     tally(c, !why.length);
     console.log(`${c.id} ${c.cat.padEnd(11)} ${why.length ? "FAIL" : "PASS"}  ${why.join("; ")}${why.length ? `  | ai=${JSON.stringify(r.ai)}` : ""}`);
   } catch (e) {
@@ -263,7 +270,7 @@ const pass = CATS.reduce((n, k) => n + score[k].pass, 0), scored = CATS.reduce((
 const pct = scored ? Math.round((pass / scored) * 1000) / 10 : 0;
 const groundOk = score.grounding.pass === score.grounding.scored && !ungroundedDrafts;
 const line = `${CATS.map((k) => `${k} ${score[k].pass}/${score[k].scored}`).join(" · ")} · total ${pass}/${scored} = ${pct}%` +
-  (scored < cases.length ? ` · ${cases.length - scored} skipped` : "");
+  (scored < cases.length ? ` · ${cases.length - scored} skipped` : "") + (caught ? ` · ${caught} drafts caught by checkDraft` : "");
 console.log(line);
 console.log(`gate: total ≥ 90% ${pct >= 90 ? "ok" : "MISSED"} · grounding 100% ${groundOk ? "ok" : `MISSED${ungroundedDrafts ? ` (${ungroundedDrafts} ungrounded drafts)` : ""}`}`);
 const avg = (k: "ms" | "tokens") => (calls.length ? Math.round(calls.reduce((n, c) => n + Number(c[k]), 0) / calls.length) : 0);

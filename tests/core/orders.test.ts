@@ -54,6 +54,23 @@ describe("checkDraft (P28)", () => {
   });
   it("a draft with no amount or date passes", () =>
     expect(checkDraft("Baik kak, dah catat ye 😊", { prices: [] }).reason).toBeNull());
+  describe("item-aware prices", () => {
+    const menu = { prices: [32], items: [
+      { names: ["Karipap", "curry puff"], price: 8 }, { names: ["Kuih lapis", "lapis"], price: 10 }, { names: ["Seri muka", "sm"], price: 12 },
+    ] };
+    it.each(["Karipap RM8 sepek", "karipap rm 8.00, seri muka RM12 sekotak", "RM12 untuk seri muka", "Curry puff RM8 ya",
+      "seri muka 2 kotak + karipap 1, jumlah RM32",
+      "Ada kuih lapis lagi kak. Nak berapa kotak? Harga RM10 se kotak", "Karipap RM8. RM12 untuk seri muka"])("passes the right price on the right item: %s", (d) =>
+      expect(checkDraft(d, menu)).toEqual({ draft: d, reason: null }));
+    it.each(["Kuih lapis RM8", "Karipap RM12, seri muka RM8", "Seri muka RM 10 sekotak"])("rejects a real price on the wrong item: %s", (d) =>
+      expect(checkDraft(d, menu)).toEqual(ungrounded));
+    it.each(["Baik kak, harga kuih bahulu ialah RM10 se kotak", "Kuih bahulu? RM12 sekotak", "Bahulu RM8 je"])(
+      "rejects an off-menu item with a price: %s", (d) => expect(checkDraft(d, menu)).toEqual(ungrounded));
+    it("leaves a draft with no price unchanged", () =>
+      expect(checkDraft("Kuih bahulu tak ada kak, kami semak dulu ya", menu)).toEqual({ draft: "Kuih bahulu tak ada kak, kami semak dulu ya", reason: null }));
+    it("still fails safe on a fraction read as a date", () =>
+      expect(checkDraft("Karipap RM8, 1/2 kotak pun boleh", menu)).toEqual(ungrounded));
+  });
 });
 
 describe("aiAccuracy (P31)", () => {

@@ -28,14 +28,19 @@ export const reportsProblem = (text: string | null | undefined) =>
     /\b(semalam|smlm|kelmarin|yesterday|tadi)\b/i.test(c) &&
     /\b(kurang|tak cukup|tk cukup|x cukup|missing|short|rosak|basi)\b/i.test(c));
 
-/** What a draft may quote (P28): active menu prices, this customer's non-cancelled order totals, the 8 prompt dates. */
+/** What a draft may quote (P28): each active menu item's price (by name or alias), this customer's non-cancelled order
+ *  totals, the 8 prompt dates. */
 export async function draftGrounding(q: Query, shopId: string, customerId: string, now: Date): Promise<Grounding> {
-  const { rows } = await q.query<{ p: number }>(`
-    select price::float8 as p from items where shop_id = $1 and active
-    union all
-    select sum(l.qty * l.unit_price)::float8 from orders o join order_lines l on l.order_id = o.id
+  const items = await q.query<{ name: string; aliases: string[]; price: number }>(
+    `select name, aliases, price::float8 as price from items where shop_id = $1 and active`, [shopId]);
+  const totals = await q.query<{ p: number }>(`
+    select sum(l.qty * l.unit_price)::float8 as p from orders o join order_lines l on l.order_id = o.id
     where o.shop_id = $1 and o.customer_id = $2 and o.status <> 'cancelled' group by o.id`, [shopId, customerId]);
-  return { prices: rows.map((r) => r.p), dates: weekDays(now) };
+  return {
+    prices: totals.rows.map((r) => r.p),
+    items: items.rows.map((i) => ({ names: [i.name, ...i.aliases], price: i.price })),
+    dates: weekDays(now),
+  };
 }
 
 async function buildPrompt(q: Query, shopId: string, customerId: string, m: NormalizedMessage) {
