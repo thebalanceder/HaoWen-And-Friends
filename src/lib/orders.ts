@@ -122,44 +122,29 @@ export const DRAFT_FALLBACK =
 export type Grounding = { prices: number[]; items?: { names: string[]; price: number }[]; dates?: string[] };
 
 const sen = (n: number) => Math.round(n * 100);
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Every amount ("RM x", "x ringgit") and numeric date in the draft must be grounded, else the fallback replaces it and the
- *  seller reviews. An amount is grounded by the menu item it is quoted with, the longest name wins ("seri muka pandan"):
- *  - the nearest item before it in its clause ("Karipap RM8");
- *  - else the first item after it in its clause ("RM12 untuk seri muka");
- *  - else, only if nothing but "harga"/"price" precedes it in its clause, the nearest item earlier in the draft
- *    ("Ada kuih lapis. Harga RM10"). Anything else before it ("kuih bahulu RM10") is an unknown item: rejected.
- *  An order total passes only when no menu item precedes it in its clause, or the clause says "total"/"jumlah".
- *  Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked.
- *  shortcut: a line total ("seri muka 2 kotak RM24") or several prices for one item go to review: the safe side. */
+ *  seller reviews. Strict whitelist: an amount passes only in one of two shapes, with only spaces or `: - = ( @` between:
+ *  - "<item name or alias> RM<price>", the longest name ending there ("seri muka pandan"), at that item's DB price;
+ *    one connector word may sit between them ("karipap ialah RM8"): ialah, adalah, is, cuma, hanya, only;
+ *  - "jumlah|total|semua RM<x>", at one of this customer's order totals.
+ *  Anything else ("RM12 untuk seri muka", "Harga RM10", "kuih bahulu RM10") goes to review: the safe side.
+ *  Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked. */
 export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
   const totals = new Set(allowed.prices.map(sen));
-  const named = (allowed.items ?? []).flatMap((it) => it.names.flatMap((n) =>
-    [...draft.matchAll(new RegExp(`(?<![\\p{L}\\d])${escapeRe(n)}(?![\\p{L}\\d])`, "giu"))]
-      .map((m) => ({ at: m.index, end: m.index + m[0].length, price: sen(it.price) }))));
-  const cuts = [...draft.matchAll(/[!?;\n]|[.,](?!\d)/g)].map((m) => m.index + 1); // clause starts; "RM 8.00" / "RM 1,200" stay whole
+  const names = (allowed.items ?? []).flatMap((it) => it.names.map((n) => ({ n: n.toLowerCase(), price: sen(it.price) })));
   const amounts = [
     ...[...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)].map((m) => ({ i: m.index, v: m[1].replace(/,/g, "") + (m[2] ?? "") })),
     ...[...draft.matchAll(/\b(\d+(?:\.\d{1,2})?)\s*ringgit\b/gi)].map((m) => ({ i: m.index, v: m[1] })),
   ];
-  // the mention ending last (before) or starting first (after); on a tie the longest name
-  const nearest = (xs: typeof named, side: "before" | "after") => {
-    const edge = side === "before" ? Math.max(...xs.map((x) => x.end)) : Math.min(...xs.map((x) => x.at));
-    const tied = xs.filter((x) => (side === "before" ? x.end : x.at) === edge);
-    const len = Math.max(...tied.map((x) => x.end - x.at));
-    return tied.filter((x) => x.end - x.at === len);
-  };
   const amountsOk = amounts.every(({ i, v: raw }) => {
     const v = sen(Number(raw));
-    const start = Math.max(0, ...cuts.filter((c) => c <= i)), end = Math.min(draft.length, ...cuts.filter((c) => c > i));
-    const before = named.filter((n) => n.end <= i), inBefore = before.filter((n) => n.at >= start);
-    const after = named.filter((n) => n.at >= i && n.at < end);
-    if (totals.has(v) && (!inBefore.length || /\b(total|jumlah)\b/i.test(draft.slice(start, end)))) return true;
-    const lookBack = /^(?:harga(?:nya)?|price)?[^\p{L}\d]*$/iu.test(draft.slice(start, i).trim());
-    const item = inBefore.length ? nearest(inBefore, "before") : after.length ? nearest(after, "after")
-      : lookBack && before.length ? nearest(before, "before") : [];
-    return item.some((n) => n.price === v); // two items sharing an alias: either price
+    const head = draft.slice(0, i).replace(/[\s:\-=(@]*$/, "").toLowerCase();
+    if (/(?<![\p{L}\d])(?:jumlah|total|semua)$/u.test(head)) return totals.has(v);
+    const name = head.replace(/(?<![\p{L}\d])(?:ialah|adalah|is|cuma|hanya|only)$/u, "").replace(/[\s:\-=(@]*$/, "");
+    const ends = names.filter((x) => name.endsWith(x.n) && !/[\p{L}\d]$/u.test(name.slice(0, name.length - x.n.length)));
+    const len = Math.max(0, ...ends.map((x) => x.n.length));
+    return ends.some((x) => x.n.length === len && x.price === v); // two items sharing an alias: either price
   });
   const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
   const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));

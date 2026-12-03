@@ -190,7 +190,7 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
   await q(`delete from messages where reply_to = $1`, [m.id]); // only the planted draft is graded
   const grade = (draft: string) => grounded({ r: { message_id: m.id, ai: { draft } } as Result, q, ordersBefore: 0, snapBefore: "" });
   const planted = { "Karipap RM 9 sepek kak": true, "Ok, ambik 2099-01-01 ya": true, "Kuih lapis RM8 sekotak": true,
-    "Baik kak, harga kuih bahulu ialah RM10 se kotak": true, "Karipap RM8, total awak RM 24.00 ya": false };
+    "Baik kak, harga kuih bahulu ialah RM10 se kotak": true, "Karipap RM8, jumlah RM 24.00 ya": false };
   for (const [draft, bad] of Object.entries(planted)) {
     const why = await grade(draft);
     if (!!why !== bad) { console.error(`grounding self-check FAILED: "${draft}" → ${why ?? "grounded"}`); process.exit(1); }
