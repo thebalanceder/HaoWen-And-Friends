@@ -56,11 +56,17 @@ type Process = (shopId: string, m: NormalizedMessage, db: Db) => Promise<unknown
 export async function ingest(db: Db, shopId: string, messages: NormalizedMessage[], process: Process = processMessage) {
   const bySender = new Map<string, NormalizedMessage[]>();
   for (const m of messages) bySender.set(m.sender ?? "", [...(bySender.get(m.sender ?? "") ?? []), m]);
-  let ok = 0, failed = 0;
+  // paused: saved, but the AI didn't read it (busy, slow or out of credit); noCredit: the out-of-credit share (#123)
+  let ok = 0, failed = 0, paused = 0, noCredit = 0;
   await Promise.all([...bySender.values()].map(async (list) => {
     for (const m of list) {
       try {
-        await process(shopId, m, db);
+        const r = (await process(shopId, m, db)) as { status?: unknown; review_reason?: unknown } | undefined;
+        if (r?.status === "ai_paused") {
+          paused++;
+          if (r.review_reason === "no_credit") noCredit++;
+          continue;
+        }
         ok++;
       } catch (e) {
         // the message may already be stored as `new`; it stays in the inbox for a retry
@@ -69,7 +75,7 @@ export async function ingest(db: Db, shopId: string, messages: NormalizedMessage
       }
     }
   }));
-  return { ok, failed };
+  return { ok, failed, paused, noCredit };
 }
 
 export type InboxMessage = {
@@ -192,6 +198,17 @@ export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Pr
   });
   const counts = Object.fromEntries(FILTERS.map((k) => [k, rows.filter((r) => r.flags[k]).length])) as Record<Filter, number>;
   return { rows: filter ? rows.filter((r) => r.flags[filter]) : rows, counts, day: day.rows[0] };
+}
+
+/** Out-of-credit banner (#123): the newest incoming message the AI handled was paused because ILMU said 402.
+ *  The next message that goes through after a top-up turns it off. */
+export async function creditOut(db: Db, shopId: string): Promise<boolean> {
+  const { rows } = await db.query<{ out: boolean }>(`
+    select status = 'ai_paused' and ai_json->>'reason' = 'no_credit' as out
+    from messages
+    where shop_id = $1 and direction = 'in' and status in ('processed', 'needs_review', 'ai_paused')
+    order by created_at desc, sent_at desc limit 1`, [shopId]);
+  return rows[0]?.out === true;
 }
 
 /** Names for "From who?" autocomplete: each once, A to Z. */

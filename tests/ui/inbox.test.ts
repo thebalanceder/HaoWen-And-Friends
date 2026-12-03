@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { customerNames, ingest, loadInbox, loadInboxView, relabel, stampToIso, toNormalized } from "@/app/(app)/inbox/inbox";
-import { saveIncoming, type Db } from "@/lib/orders";
+import { creditOut, customerNames, ingest, loadInbox, loadInboxView, relabel, stampToIso, toNormalized } from "@/app/(app)/inbox/inbox";
+import { finishMessage, saveIncoming, type Db } from "@/lib/orders";
 import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
@@ -94,7 +94,7 @@ describe("ingest + loadInbox", () => {
   it("pasting 5 lines shows 5 labelled messages, grouped per customer, newest first", async () => {
     const r = toNormalized(PASTE, undefined, NOW);
     if (!r.ok) throw new Error("expected ok");
-    expect(await ingest(db, KUIH, r.messages, fakeProcess())).toEqual({ ok: 5, failed: 0 });
+    expect(await ingest(db, KUIH, r.messages, fakeProcess())).toEqual({ ok: 5, failed: 0, paused: 0, noCredit: 0 });
 
     const inbox = await loadInbox(db, KUIH);
     const pasted = inbox.flatMap((c) => c.messages).filter((m) => m.sentAt >= PASTED_FROM);
@@ -125,7 +125,7 @@ describe("ingest + loadInbox", () => {
       if (m.sender === "Ben") throw new Error("ILMU_API_KEY is not set");
       return ok(shopId, m, q);
     };
-    expect(await ingest(db, KUIH, r.messages, flaky)).toEqual({ ok: 4, failed: 1 });
+    expect(await ingest(db, KUIH, r.messages, flaky)).toEqual({ ok: 4, failed: 1, paused: 0, noCredit: 0 });
   });
 
   it("shows only incoming messages of this shop, image-only ones included", async () => {
@@ -243,5 +243,47 @@ describe("loadInbox for one customer (thread page)", () => {
     expect(await loadInbox(db, KUIH, chloe.id)).toEqual([chloe]);
     expect(await loadInbox(db, AYU, chloe.id)).toEqual([]);
     expect(await loadInbox(db, KUIH, "not-a-uuid")).toEqual([]);
+  });
+});
+
+describe("creditOut (#123 out-of-credit banner)", () => {
+  /** Saves like processMessage and ends the way it does when ILMU pauses (402 → no_credit, 429 → rate_limit). */
+  const paused = (reason: "no_credit" | "rate_limit") =>
+    async (shopId: string, m: NormalizedMessage, q: Db = db): Promise<ProcessResult> => {
+      const { messageId } = await saveIncoming(q, shopId, m);
+      await finishMessage(q, messageId, "ai_paused", null, { reason, candidate_order_ids: [] });
+      return { message_id: messageId, status: "ai_paused", ai: null, order_id: null, review_reason: reason, candidate_order_ids: [] };
+    };
+  const paste = async (shopId: string, text: string, process: Parameters<typeof ingest>[3]) => {
+    const r = toNormalized(text, "Aina", NOW);
+    if (!r.ok) throw new Error("expected ok");
+    await ingest(db, shopId, r.messages, process);
+  };
+
+  it("is off for a shop whose AI is working", async () => {
+    expect(await creditOut(db, KUIH)).toBe(false);
+  });
+
+  it("is on while the newest message the AI handled was paused for no credit", async () => {
+    await paste(KUIH, "[2/12/27, 9:01 am] Aina: nak 2 kotak seri muka", fakeProcess());
+    await paste(KUIH, "[2/12/27, 9:02 am] Aina: nak kuih lapis 1 kotak", paused("no_credit"));
+    expect(await creditOut(db, KUIH)).toBe(true);
+  });
+
+  it("goes off once a newer message goes through after a top-up", async () => {
+    await paste(KUIH, "[2/12/27, 9:01 am] Aina: nak kuih lapis 1 kotak", paused("no_credit"));
+    await paste(KUIH, "[2/12/27, 9:02 am] Aina: nak 2 kotak seri muka", fakeProcess());
+    expect(await creditOut(db, KUIH)).toBe(false);
+  });
+
+  it("a busy AI is not out of credit", async () => {
+    await paste(KUIH, "nak kuih lapis 1 kotak", paused("rate_limit"));
+    expect(await creditOut(db, KUIH)).toBe(false);
+  });
+
+  it("another shop's credit doesn't show here", async () => {
+    await paste(AYU, "nak 1 bundle", paused("no_credit"));
+    expect(await creditOut(db, KUIH)).toBe(false);
+    expect(await creditOut(db, AYU)).toBe(true);
   });
 });

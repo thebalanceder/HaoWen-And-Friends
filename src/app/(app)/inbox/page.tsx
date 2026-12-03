@@ -10,7 +10,8 @@ import { serverDb } from "@/lib/serverDb";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { AutoRefresh } from "./AutoRefresh";
 import { when } from "./format";
-import { customerNames, FILTERS, loadInboxView, toFilter, type CustomerRow, type Filter, type InboxView } from "./inbox";
+import { CreditBanner } from "./CreditBanner";
+import { creditOut, customerNames, FILTERS, loadInboxView, toFilter, type CustomerRow, type Filter, type InboxView } from "./inbox";
 import { OrderSummary } from "./OrderSummary";
 import { PasteBox } from "./PasteBox";
 import { RetryButton } from "./RetryButton";
@@ -26,11 +27,11 @@ const CHIP: Record<Filter, { icon: IconName; word: StringKey; tone: string }> = 
   payments: { icon: "money", word: "filter.payments", tone: "text-text" },
 };
 
-async function load(shopId: string, filter?: Filter): Promise<{ view: InboxView; names: string[] } | null> {
+async function load(shopId: string, filter?: Filter): Promise<{ view: InboxView; names: string[]; noCredit: boolean } | null> {
   try {
     const db = serverDb();
-    const [view, names] = await Promise.all([loadInboxView(db, shopId, filter), customerNames(db, shopId)]);
-    return { view, names };
+    const [view, names, noCredit] = await Promise.all([loadInboxView(db, shopId, filter), customerNames(db, shopId), creditOut(db, shopId)]);
+    return { view, names, noCredit };
   } catch (e) {
     console.error("inbox: load failed", e);
     return null;
@@ -62,6 +63,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           </Card>
         ) : (
           <>
+            {data.noCredit ? <CreditBanner lang={lang} /> : null}
             <Summary view={data.view} filter={filter} lang={lang} />
             {/* a filter is for finding people: keep the results right under the chips */}
             {filter ? null : <PasteBox lang={lang} names={data.names} />}
