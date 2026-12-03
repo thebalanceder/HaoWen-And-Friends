@@ -89,6 +89,7 @@ export const ShopConfig = z.object({
   business_type: z.enum(["made_to_order", "sell_from_stock"]),
   language: z.enum(["ms", "en"]),
   tone_examples: z.array(z.string()),
+  facts: z.array(z.string()).default([]), // short seller facts the drafts may quote (P28)
   unanswered_hours: z.number().int().positive(),
   lead_time_days: z.number().int().nonnegative(),
   telegram_enabled: z.boolean(),

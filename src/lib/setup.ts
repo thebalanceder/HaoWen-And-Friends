@@ -33,6 +33,7 @@ export function emptyDraft(language: "ms" | "en" = "ms"): SetupDraft {
     business_type: null,
     language,
     tone_examples: [],
+    facts: [],
     unanswered_hours: 3,
     lead_time_days: 1,
     telegram_enabled: false,
@@ -99,6 +100,7 @@ export function mergeDraft(prev: SetupDraft, patch: Partial<SetupDraft>): SetupD
     business_type: patch.business_type ?? prev.business_type,
     language: patch.language ?? prev.language,
     tone_examples: [...toneSet.values()].slice(0, 5),
+    facts: patch.facts?.length ? patch.facts : prev.facts ?? [], // zod defaults an omitted list to []: don't wipe saved facts
     unanswered_hours: patch.unanswered_hours ?? prev.unanswered_hours,
     lead_time_days: patch.lead_time_days ?? prev.lead_time_days,
     telegram_enabled: patch.telegram_enabled ?? prev.telegram_enabled,
@@ -128,6 +130,7 @@ export function buildSetupPrompt(input: {
     "3. `items`: name, price (RM, never invent prices not stated or shown in the photo), unit (kotak, pek, helai, pcs, etc.), common short aliases (e.g. 'sm' for 'Seri Muka'), optional `daily_capacity` (made_to_order) or `stock_qty`/`low_stock_at`/`unit_cost` (sell_from_stock).",
     "4. If made_to_order: optional `ingredients` (name, buy_unit, cost_per_buy_unit, in_pantry) and `recipe` per item, plus `lead_time_days`.",
     "5. `tone_examples`: up to 3 examples of how the seller normally replies to customers on WhatsApp.",
+    "6. Optional `facts`: short shop facts customers ask about (pickup place, halal, payment method, minimum order), one per entry. Send the whole list when it changes.",
     input.hasImage
       ? "A menu / price-list photo is attached. Read EVERY visible item, its price in RM, unit, and useful Malay/English aliases into `draft.items`. Confirm what you found."
       : "",
@@ -202,11 +205,12 @@ async function loadShopConfigWith(q: Query, ownerUserId: string, shopId: string)
       business_type: "made_to_order" | "sell_from_stock";
       language: "ms" | "en";
       tone_examples: string[];
+      facts: string[];
       unanswered_hours: number;
       lead_time_days: number;
       telegram_enabled: boolean;
     }>(
-      `select id, name, business_type, language, tone_examples, unanswered_hours, lead_time_days, telegram_enabled
+      `select id, name, business_type, language, tone_examples, facts, unanswered_hours, lead_time_days, telegram_enabled
        from shops where id = $1 and owner_user_id = $2`,
       [shopId, ownerUserId],
     )
@@ -269,6 +273,7 @@ async function loadShopConfigWith(q: Query, ownerUserId: string, shopId: string)
     business_type: shopRow.business_type,
     language: shopRow.language === "en" ? "en" : "ms",
     tone_examples: shopRow.tone_examples ?? [],
+    facts: shopRow.facts ?? [],
     unanswered_hours: Number(shopRow.unanswered_hours),
     lead_time_days: Number(shopRow.lead_time_days),
     telegram_enabled: Boolean(shopRow.telegram_enabled),
@@ -320,7 +325,7 @@ export async function saveShopConfig(
       await tx.query(
         `update shops
          set name = $1, business_type = $2, language = $3, tone_examples = $4,
-             unanswered_hours = $5, lead_time_days = $6, telegram_enabled = $7
+             unanswered_hours = $5, lead_time_days = $6, telegram_enabled = $7, facts = $10
          where id = $8 and owner_user_id = $9`,
         [
           valid.name,
@@ -332,12 +337,13 @@ export async function saveShopConfig(
           valid.telegram_enabled,
           shopId,
           ownerUserId,
+          valid.facts,
         ],
       );
     } else {
       const inserted = await tx.query<{ id: string }>(
-        `insert into shops (owner_user_id, name, business_type, is_demo, language, tone_examples, unanswered_hours, lead_time_days, telegram_enabled)
-         values ($1, $2, $3, false, $4, $5, $6, $7, $8)
+        `insert into shops (owner_user_id, name, business_type, is_demo, language, tone_examples, unanswered_hours, lead_time_days, telegram_enabled, facts)
+         values ($1, $2, $3, false, $4, $5, $6, $7, $8, $9)
          returning id`,
         [
           ownerUserId,
@@ -348,6 +354,7 @@ export async function saveShopConfig(
           valid.unanswered_hours,
           valid.lead_time_days,
           valid.telegram_enabled,
+          valid.facts,
         ],
       );
       shopId = inserted.rows[0].id;

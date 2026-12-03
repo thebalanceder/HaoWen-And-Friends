@@ -8,7 +8,7 @@ import { AiInvalid, AiPaused, callJson, RM_PER_1K_TOKENS, type AiCall } from "@/
 import { aiStats } from "@/lib/aiCalls";
 import { processMessage, reportsProblem } from "@/lib/process";
 import { undo } from "@/lib/undo";
-import { COMPLAINT_REPLY } from "@/lib/orders";
+import { COMPLAINT_REPLY, DRAFT_FALLBACK } from "@/lib/orders";
 import { ProcessResult } from "@/lib/schemas";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
@@ -260,6 +260,34 @@ describe("processMessage", () => {
   it("a menu question keeps the AI draft (not an order status question)", async () => {
     const res = await run(KUIH, "question.json");
     expect(await draftOf(res.message_id)).toBe(fx("question.json").ai.draft);
+  });
+
+  it("price question: the prompt carries DB prices + shop facts, and the draft names the DB karipap price (P28)", async () => {
+    const res = await run(KUIH, "price-question.json");
+    const prompt = vi.mocked(callJson).mock.calls[0][0] as string;
+    expect(prompt).toContain(`"name":"Karipap","aliases":["karipap","curry puff","kari pap"],"unit":"10 pcs","price":8}`);
+    expect(prompt).toMatch(/Shop facts: \[.*Halal, home kitchen/);
+    expect(prompt).not.toContain("without prices");
+    expect(res).toMatchObject({ status: "processed", review_reason: null });
+    const karipap = await one<{ p: number }>(`select price::float8 as p from items where shop_id = $1 and name = 'Karipap'`, [KUIH]);
+    expect(await draftOf(res.message_id)).toContain(`RM${karipap!.p}`);
+  });
+
+  it("a draft quoting a price not in the DB goes to the seller with the price-free fallback (P28)", async () => {
+    const res = await run(KUIH, "ungrounded.json"); // draft says RM 99, seri muka is RM12
+    expect(res).toMatchObject({ status: "needs_review", review_reason: "ungrounded_draft", order_id: null });
+    expect(res.ai!.draft).toBe(DRAFT_FALLBACK);
+    expect(await draftOf(res.message_id)).toBe(DRAFT_FALLBACK);
+    const m = await one<any>(`select status, ai_json from messages where id = $1`, [res.message_id]);
+    expect(m.status).toBe("needs_review");
+    expect(m.ai_json.ai.draft).toContain("RM 99"); // the model's draft stays visible to the seller
+  });
+
+  it("a new order's draft may quote the order total (P28)", async () => {
+    const f = fx("new-order.json"); // 2 seri muka (RM12) + 1 karipap (RM8)
+    vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, draft: `${f.ai.draft} Jumlah RM32.` });
+    const res = await processMessage(KUIH, f.message, db);
+    expect(res).toMatchObject({ status: "processed", review_reason: null });
   });
 
   it("complaint: needs a look, linked to the latest order, apology draft promises no money, logged (P25)", async () => {
