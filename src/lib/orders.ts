@@ -140,7 +140,7 @@ export async function finishMessage(
 
 /**
  * Live accuracy over the last `days` (P31): incoming messages the AI labelled, how many of those the seller relabelled,
- * and AI-created orders the seller changed. Simulator messages are never counted.
+ * and AI-created orders the seller changed or cancelled. Simulator messages and undone seller rows are never counted.
  * AI labels are not in activity_log, so `labelled` reads messages: ai_json keeps the AI's label after a relabel.
  */
 export async function aiAccuracy(q: Query, shopId: string, days = 7) {
@@ -151,10 +151,13 @@ export async function aiAccuracy(q: Query, shopId: string, days = 7) {
         and (label_by = 'ai' or ai_json->'ai'->>'label' is not null))
     select (select count(*) from ai)::int as labelled,
       (select count(distinct a.entity_id) from activity_log a join ai on ai.id = a.entity_id
-        where a.shop_id = $1 and a.actor = 'seller' and a.kind = 'label_changed')::int as relabelled,
+        where a.shop_id = $1 and a.actor = 'seller' and a.kind = 'label_changed'
+          and not exists (select 1 from activity_log u where u.undoes = a.id))::int as relabelled,
+      -- a seller cancel of an AI order counts as a correction (proxy: the app has no seller order edit yet)
       (select count(distinct a.entity_id) from activity_log a
-        where a.shop_id = $1 and a.actor = 'seller' and a.kind = 'order_changed' and a.entity = 'orders'
+        where a.shop_id = $1 and a.actor = 'seller' and a.kind in ('order_changed', 'order_cancelled') and a.entity = 'orders'
           and a.created_at > now() - make_interval(days => $2::int)
+          and not exists (select 1 from activity_log u where u.undoes = a.id)
           and exists (select 1 from activity_log c where c.shop_id = $1 and c.entity_id = a.entity_id
                         and c.kind = 'order_created' and c.actor = 'ai'))::int as fixed_orders`, [shopId, days]);
   return rows[0];

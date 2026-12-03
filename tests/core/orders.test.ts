@@ -40,11 +40,11 @@ describe("aiAccuracy (P31)", () => {
   // what the inbox relabel action writes (src/app/(app)/inbox/inbox.ts)
   const relabel = async (shopId: string, messageId: string, label: string) => {
     await db.query(`update messages set label = $2, label_by = 'seller' where id = $1`, [messageId, label]);
-    await logActivity(db, { shopId, actor: "seller", kind: "label_changed", entity: "messages", entityId: messageId,
+    return logActivity(db, { shopId, actor: "seller", kind: "label_changed", entity: "messages", entityId: messageId,
       before: { label: "order" }, after: { label } });
   };
-  const fix = (shopId: string, orderId: string) =>
-    logActivity(db, { shopId, actor: "seller", kind: "order_changed", entity: "orders", entityId: orderId, before: null, after: null });
+  const fix = (shopId: string, orderId: string, kind = "order_changed") =>
+    logActivity(db, { shopId, actor: "seller", kind, entity: "orders", entityId: orderId, before: null, after: null });
 
   beforeEach(async () => {
     db = new PGlite();
@@ -67,10 +67,23 @@ describe("aiAccuracy (P31)", () => {
     await msg("simulator"); // never counted
 
     await relabel(shop, msgs[0], "question");
+    await relabel(shop, msgs[0], "other"); // relabelled twice: still one message
+    const undone = await relabel(shop, msgs[9], "question");
+    await logActivity(db, { shopId: shop, actor: "seller", kind: "undo", entity: "messages", entityId: msgs[9],
+      before: null, after: null, undoes: undone }); // undone relabel: not counted
     const order = await id(`insert into orders (shop_id, customer_id, source_message_id) values ($1, $2, $3) returning id`, [shop, cust, msgs[1]]);
     await logActivity(db, { shopId: shop, actor: "ai", kind: "order_created", entity: "orders", entityId: order, before: null, after: null });
     await fix(shop, order);
     await fix(shop, order); // a second fix on the same order is still one fixed order
+    const aiOrder = async (msgId: string) => {
+      const o = await id(`insert into orders (shop_id, customer_id, source_message_id) values ($1, $2, $3) returning id`, [shop, cust, msgId]);
+      await logActivity(db, { shopId: shop, actor: "ai", kind: "order_created", entity: "orders", entityId: o, before: null, after: null });
+      return o;
+    };
+    await fix(shop, await aiOrder(msgs[2]), "order_cancelled"); // seller cancel counts
+    const cancelUndone = await fix(shop, await aiOrder(msgs[3]), "order_cancelled");
+    await logActivity(db, { shopId: shop, actor: "seller", kind: "undo", entity: "orders", entityId: null,
+      before: null, after: null, undoes: cancelUndone }); // undone cancel: not counted
 
     // other shop's relabel and fix must not leak in
     const other = await id(`select id from messages where shop_id = $1 and direction = 'in' limit 1`, [KUIH]);
@@ -78,6 +91,6 @@ describe("aiAccuracy (P31)", () => {
     await logActivity(db, { shopId: KUIH, actor: "ai", kind: "order_created", entity: "orders", entityId: AINA_ORDER, before: null, after: null });
     await fix(KUIH, AINA_ORDER);
 
-    expect(await aiAccuracy(db, shop)).toEqual({ labelled: 10, relabelled: 1, fixed_orders: 1 });
+    expect(await aiAccuracy(db, shop)).toEqual({ labelled: 10, relabelled: 1, fixed_orders: 2 });
   });
 });
