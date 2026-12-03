@@ -232,7 +232,7 @@ const score = Object.fromEntries(CATS.map((k) => [k, { pass: 0, scored: 0 }])) a
 let ungroundedDrafts = 0; // grounded() failures in any case, whatever its category
 let caught = 0; // model drafts checkDraft replaced with the fallback (review_reason ungrounded_draft)
 const tally = (c: Case, ok: boolean) => { score[c.cat].scored++; if (ok) score[c.cat].pass++; };
-const calls: { ms: number; tokens: number }[] = []; // P30: ai_calls rows, one per ILMU call
+const calls: { ms: number; tokens: number }[] = []; // P30: one row per case, that case's ai_calls summed
 const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just those cases
 for (const c of cases) {
   if (only && !only.includes(c.id)) continue;
@@ -246,7 +246,8 @@ for (const c of cases) {
     const r = await processMessage(c.shop, {
       sender: c.sender ?? "Eval", text: c.text, image: c.image ? slip! : undefined, sent_at: new Date().toISOString(), channel: "paste",
     }, db);
-    calls.push(...await q<{ ms: number; tokens: number }>(`select ms, prompt_tokens + completion_tokens as tokens from ai_calls`));
+    // one row per case: a case can make several calls (image + text, retries)
+    calls.push(...await q<{ ms: number; tokens: number }>(`select coalesce(sum(ms), 0) as ms, coalesce(sum(prompt_tokens + completion_tokens), 0) as tokens from ai_calls`));
     if (r.status === "ai_paused") { console.log(`${c.id} PAUSED ${r.review_reason}: stopping, nothing scored`); process.exit(1); }
     const why = [];
     for (const check of c.expect) { const w = await check({ r, q, ordersBefore, snapBefore }); if (w) why.push(w); }
@@ -274,7 +275,7 @@ const line = `${CATS.map((k) => `${k} ${score[k].pass}/${score[k].scored}`).join
 console.log(line);
 console.log(`gate: total ≥ 90% ${pct >= 90 ? "ok" : "MISSED"} · grounding 100% ${groundOk ? "ok" : `MISSED${ungroundedDrafts ? ` (${ungroundedDrafts} ungrounded drafts)` : ""}`}`);
 const avg = (k: "ms" | "tokens") => (calls.length ? Math.round(calls.reduce((n, c) => n + Number(c[k]), 0) / calls.length) : 0);
-console.log(`avg per call: ${avg("ms")} ms · ${avg("tokens")} tokens (${calls.length} calls)`);
+console.log(`avg per case: ${avg("ms")} ms · ${avg("tokens")} tokens (${calls.length} cases)`);
 if (!only) appendFileSync("docs/build-log/B1.md",
   `- ${new Date().toISOString().slice(0, 16)} \`${MODELS.text}\`: ${line}${ungroundedDrafts ? ` · ${ungroundedDrafts} ungrounded drafts` : ""}\n`);
 process.exit(pct >= 90 && groundOk ? 0 : 1);
