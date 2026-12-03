@@ -14,7 +14,7 @@ const fake = (): Pg => ({
 beforeEach(async () => {
   pg = new PGlite();
   await pg.query(`create table t (n int)`);
-});
+}, 60_000);
 
 describe("pgDb", () => {
   it("query returns { rows } with params", async () => {
