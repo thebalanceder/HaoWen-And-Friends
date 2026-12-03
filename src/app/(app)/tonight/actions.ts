@@ -2,6 +2,7 @@
 // One-tap fix for a message the AI couldn't place. pickOrder checks the order is one of the message's candidates.
 // Draft replies (P08): approve records what the seller sent, discard drops it; neither sends anything.
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { approveDraft, discardDraft, type ReplyResult } from "@/lib/replies";
 import { serverDb } from "@/lib/serverDb";
 import { currentShopId } from "../inbox/shop";
@@ -27,6 +28,7 @@ async function settleReply(what: string, run: () => Promise<ReplyResult>): Promi
     if (r.ok) revalidatePath("/inbox");
     return r;
   } catch (e) {
+    unstable_rethrow(e); // signed out: let the redirect to /login through
     console.error(`tonight: ${what} failed`, e);
     return { ok: false, error: "failed" };
   }
@@ -42,6 +44,7 @@ export async function pickOrderAction(messageId: string, orderId: string): Promi
     }
     return r;
   } catch (e) {
+    unstable_rethrow(e); // signed out: let the redirect to /login through
     console.error("tonight: pick failed", e);
     return { ok: false, error: "failed" };
   }
