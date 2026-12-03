@@ -350,8 +350,9 @@ export async function applyAi(
   if (hintName && !hintItem) return sorry("unknown_item", [hintName]);
   const hintPickup = ai.change?.target.pickup ?? null;
   const orders = await openOrders(q, shopId, customerId);
-  const t = targetId ? (orders.some((o) => o.id === targetId) ? { id: targetId } : { candidates: [] })
-    : pickTarget(orders, { itemId: hintItem?.id ?? null, day: hintPickup && myDay(hintPickup) });
+  // the seller's pick was closed (cancelled/done) since they saw it: say so, not "no open order" (#93)
+  if (targetId && !orders.some((o) => o.id === targetId)) return review("target_closed");
+  const t = targetId ? { id: targetId } : pickTarget(orders, { itemId: hintItem?.id ?? null, day: hintPickup && myDay(hintPickup) });
   if (!("id" in t)) return review(t.candidates.length ? "ambiguous_order" : "no_open_order", { candidate_order_ids: t.candidates });
   const target = orders.find((o) => o.id === t.id)!;
   const before = await snapshot(q, t.id);

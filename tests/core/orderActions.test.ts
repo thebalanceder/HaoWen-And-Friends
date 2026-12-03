@@ -82,6 +82,14 @@ describe("resolveChange", () => {
     expect(await status("messages", MSG)).toBe("needs_review");
   });
 
+  it("picked order closed meanwhile: target_closed, message still needs a look (#93)", async () => {
+    await ambiguous();
+    await cancelOrder(db, KUIH, SECOND);
+    expect(await resolveChange(db, KUIH, MSG, SECOND)).toMatchObject({ status: "needs_review", reason: "target_closed" });
+    expect(await qty(AINA_ORDER)).toBe(2);
+    expect(await status("messages", MSG)).toBe("needs_review");
+  });
+
   it("refuses an order that isn't a candidate", async () => {
     await ambiguous();
     await expect(resolveChange(db, KUIH, MSG, AINA_CANCELLED)).rejects.toThrow(/not a candidate/);
