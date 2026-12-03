@@ -138,6 +138,31 @@ export async function finishMessage(
   if ((status === "processed" || ai?.label === "complaint") && ai?.draft) await addDraft(q, messageId, ai.draft);
 }
 
+/**
+ * Live accuracy over the last `days` (P31): incoming messages the AI labelled, how many of those the seller relabelled,
+ * and AI-created orders the seller changed or cancelled. Simulator messages and undone seller rows are never counted.
+ * AI labels are not in activity_log, so `labelled` reads messages: ai_json keeps the AI's label after a relabel.
+ */
+export async function aiAccuracy(q: Query, shopId: string, days = 7) {
+  const { rows } = await q.query<{ labelled: number; relabelled: number; fixed_orders: number }>(`
+    with ai as (
+      select id from messages where shop_id = $1 and direction = 'in' and channel <> 'simulator'
+        and created_at > now() - make_interval(days => $2::int)
+        and (label_by = 'ai' or ai_json->'ai'->>'label' is not null))
+    select (select count(*) from ai)::int as labelled,
+      (select count(distinct a.entity_id) from activity_log a join ai on ai.id = a.entity_id
+        where a.shop_id = $1 and a.actor = 'seller' and a.kind = 'label_changed'
+          and not exists (select 1 from activity_log u where u.undoes = a.id))::int as relabelled,
+      -- a seller cancel of an AI order counts as a correction (proxy: the app has no seller order edit yet)
+      (select count(distinct a.entity_id) from activity_log a
+        where a.shop_id = $1 and a.actor = 'seller' and a.kind in ('order_changed', 'order_cancelled') and a.entity = 'orders'
+          and a.created_at > now() - make_interval(days => $2::int)
+          and not exists (select 1 from activity_log u where u.undoes = a.id)
+          and exists (select 1 from activity_log c where c.shop_id = $1 and c.entity_id = a.entity_id
+                        and c.kind = 'order_created' and c.actor = 'ai'))::int as fixed_orders`, [shopId, days]);
+  return rows[0];
+}
+
 /** Outgoing `draft` reply to a message; sent only on the seller's tap. */
 const addDraft = (q: Query, messageId: string, text: string) => q.query(`
   insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
