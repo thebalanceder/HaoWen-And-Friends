@@ -232,7 +232,7 @@ const score = Object.fromEntries(CATS.map((k) => [k, { pass: 0, scored: 0 }])) a
 let ungroundedDrafts = 0; // grounded() failures in any case, whatever its category
 let caught = 0; // model drafts checkDraft replaced with the fallback (review_reason ungrounded_draft)
 const tally = (c: Case, ok: boolean) => { score[c.cat].scored++; if (ok) score[c.cat].pass++; };
-const calls: { ms: number; tokens: number }[] = []; // P30: ai_calls rows, one per ILMU call
+const calls: { ms: number; tokens: number }[] = []; // P30: one row per case, that case's ai_calls summed
 const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just those cases
 for (const c of cases) {
   if (only && !only.includes(c.id)) continue;
