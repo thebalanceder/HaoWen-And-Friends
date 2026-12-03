@@ -1,6 +1,7 @@
 // POST /api/setup/chat — one setup-by-chat turn (text and/or price-list photo). Writes nothing to DB.
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { AiPaused } from "@/lib/ilmu";
 import { emptyDraft, runSetupTurn, SetupDraft, TranscriptEntry } from "@/lib/setup";
 
 const Body = z.object({
@@ -34,10 +35,21 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(out);
   } catch (e) {
-    if (e instanceof Error && e.name === "AiPaused") {
+    if (e instanceof AiPaused) {
+      if (e.reason === "no_credit") {
+        return NextResponse.json(
+          {
+            code: "no_credit",
+            reason: "no_credit",
+            error: "AI credit used up. You can still edit your shop card directly and tap Save.",
+          },
+          { status: 402 },
+        );
+      }
       return NextResponse.json(
         {
           code: "ai_paused",
+          reason: e.reason,
           error: "AI is temporarily paused. You can still edit your shop card directly and tap Save.",
         },
         { status: 503 },

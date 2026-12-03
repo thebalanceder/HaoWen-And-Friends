@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Icon } from "@/components/Icon";
+import { formatApiError, type ApiErrorBody } from "@/lib/demo";
 import type { ShopConfig } from "@/lib/schemas";
 
 type ShopSummary = { id: string; name: string; business_type: string; is_demo: boolean };
@@ -50,6 +52,10 @@ const COPY = {
     saving: "Menyimpan…",
     saved: "Disimpan! Perubahan terus dikira dalam pelan Malam ini.",
     loading: "Memuatkan tetapan kedai…",
+    retry: "Cuba lagi",
+    errNameRequired: "Sila isi nama kedai sebelum simpan.",
+    errItemsRequired: "Tambah sekurang-kurangnya satu item dengan nama sebelum simpan.",
+    errItemNameMissing: "Setiap item mesti ada nama. Isi atau buang item yang kosong.",
   },
   en: {
     title: "Shop settings",
@@ -91,6 +97,10 @@ const COPY = {
     saving: "Saving…",
     saved: "Saved! Your edits now show in Tonight's plan.",
     loading: "Loading shop settings…",
+    retry: "Try again",
+    errNameRequired: "Please enter a shop name before saving.",
+    errItemsRequired: "Add at least one named item before saving.",
+    errItemNameMissing: "Every item needs a name. Fill in or remove any blank item.",
   },
 } as const;
 
@@ -111,14 +121,21 @@ export default function ShopSettingsPage() {
     setSavedMsg(null);
     try {
       const url = id ? `/api/setup/config?shop=${encodeURIComponent(id)}` : "/api/setup/config";
-      const res = await fetch(url);
-      const json = (await res.json().catch(() => ({}))) as ConfigResponse & { error?: string };
-      if (!res.ok) throw new Error(json.error ?? `Failed to load (${res.status})`);
+      let res: Response;
+      try {
+        res = await fetch(url);
+      } catch {
+        setError(formatApiError(0, null, "ms"));
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as (ConfigResponse & ApiErrorBody) | null;
+      if (!res.ok || !json) {
+        setError(formatApiError(res.status, json, "ms"));
+        return;
+      }
       setShops(json.shops ?? []);
       setShopId(json.shopId ?? null);
       setConfig(json.config ?? null);
-    } catch (e) {
-      setError((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -134,9 +151,23 @@ export default function ShopSettingsPage() {
 
   const handleSave = async () => {
     if (!shopId || !config || saving) return;
-    setSaving(true);
     setError(null);
     setSavedMsg(null);
+
+    if (!config.name.trim()) {
+      setError(c.errNameRequired);
+      return;
+    }
+    if (config.items.length === 0) {
+      setError(c.errItemsRequired);
+      return;
+    }
+    if (config.items.some((it) => !it.name.trim())) {
+      setError(c.errItemNameMissing);
+      return;
+    }
+
+    setSaving(true);
     try {
       const cleaned: ShopConfig = {
         ...config,
@@ -153,17 +184,24 @@ export default function ShopSettingsPage() {
           .filter((g) => g.name.trim())
           .map((g) => ({ ...g, name: g.name.trim(), buy_unit: g.buy_unit.trim() || "unit" })),
       };
-      const res = await fetch("/api/setup/config", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ shopId, config: cleaned }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? `Save failed (${res.status})`);
+      let res: Response;
+      try {
+        res = await fetch("/api/setup/config", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ shopId, config: cleaned }),
+        });
+      } catch {
+        setError(formatApiError(0, null, lang));
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as ({ config?: ShopConfig } & ApiErrorBody) | null;
+      if (!res.ok || !json?.config) {
+        setError(formatApiError(res.status, json, lang));
+        return;
+      }
       setConfig(json.config);
       setSavedMsg(COPY[json.config.language === "en" ? "en" : "ms"].saved);
-    } catch (e) {
-      setError((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -182,9 +220,17 @@ export default function ShopSettingsPage() {
       <main className="mx-auto grid max-w-2xl gap-4 p-4">
         <h1 className="text-xl font-semibold">{c.title}</h1>
         {error && (
-          <p role="alert" className="rounded-control border border-bad/40 bg-bad/15 px-3 py-2 text-sm text-bad">
-            {error}
-          </p>
+          <Card role="alert" className="border-bad/50 bg-bad/10">
+            <div className="flex items-start gap-2.5 text-sm text-bad">
+              <Icon name="warn" className="mt-0.5 size-4 shrink-0" />
+              <p className="min-w-0 break-words">{error}</p>
+            </div>
+            <div>
+              <Button variant="secondary" onClick={() => load(shopId)}>
+                {c.retry}
+              </Button>
+            </div>
+          </Card>
         )}
         <Card>
           <p className="font-semibold">{c.noShopTitle}</p>
@@ -249,14 +295,16 @@ export default function ShopSettingsPage() {
       )}
 
       {error && (
-        <p role="alert" className="rounded-control border border-bad/40 bg-bad/15 px-3 py-2 text-sm text-bad">
-          {error}
-        </p>
+        <div role="alert" className="flex items-start gap-2.5 rounded-control border border-bad/45 bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
+          <Icon name="warn" className="mt-0.5 size-4 shrink-0" />
+          <p className="min-w-0 break-words">{error}</p>
+        </div>
       )}
       {savedMsg && (
-        <p role="status" className="rounded-control border border-ok/40 bg-ok/15 px-3 py-2 text-sm text-ok">
-          ✓ {savedMsg}
-        </p>
+        <div role="status" className="flex items-start gap-2.5 rounded-control border border-ok/45 bg-ok/10 px-3.5 py-2.5 text-sm text-ok">
+          <Icon name="check" className="mt-0.5 size-4 shrink-0" />
+          <p className="min-w-0 break-words">{savedMsg}</p>
+        </div>
       )}
 
       {/* Shop basics */}
@@ -303,7 +351,7 @@ export default function ShopSettingsPage() {
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="grid gap-1">
               <span className="text-xs text-muted">{c.leadTime}</span>
               <input
@@ -544,9 +592,9 @@ export default function ShopSettingsPage() {
                         onClick={() =>
                           updateItem(idx, { recipe: item.recipe.filter((_, li) => li !== rIdx) })
                         }
-                        className="min-h-10 px-2 text-xs text-bad"
+                        className="flex min-h-11 min-w-10 cursor-pointer items-center justify-center rounded-control text-bad hover:bg-bad/15"
                       >
-                        ✕
+                        <Icon name="x" className="size-4" />
                       </button>
                     </div>
                   ))}
@@ -601,7 +649,7 @@ export default function ShopSettingsPage() {
                     {c.remove}
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <label className="grid gap-1">
                     <span className="text-xs text-muted">{c.buyUnit}</span>
                     <input
@@ -678,9 +726,9 @@ export default function ShopSettingsPage() {
                     tone_examples: config.tone_examples.filter((_, i) => i !== idx),
                   })
                 }
-                className="min-h-11 px-2 text-xs text-bad"
+                className="flex min-h-11 min-w-10 cursor-pointer items-center justify-center rounded-control text-bad hover:bg-bad/15"
               >
-                ✕
+                <Icon name="x" className="size-4" />
               </button>
             </div>
           ))}

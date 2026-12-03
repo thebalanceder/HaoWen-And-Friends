@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY } from "@/lib/demo";
+import { detectAiBanner, formatApiError, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY } from "@/lib/demo";
 import { NormalizedMessage } from "@/lib/schemas";
 
 const now = new Date("2026-12-02T15:30:00Z"); // 23:30 in Malaysia
@@ -34,5 +34,41 @@ describe("demo helpers", () => {
   it("tomorrow is a Malaysia (UTC+8) date", () => {
     expect(tomorrowMY(now)).toBe("2026-12-03"); // 23:30 on 2 Dec in MY
     expect(tomorrowMY(new Date("2026-12-02T17:00:00Z"))).toBe("2026-12-04"); // 01:00 on 3 Dec in MY, still 2 Dec in UTC
+  });
+});
+
+describe("P21 error copy & AI banner helpers", () => {
+  it("maps 402 and no_credit to clear out-of-credit copy in EN and BM", () => {
+    expect(formatApiError(402, {}, "en")).toMatch(/AI credit used up/i);
+    expect(formatApiError(503, { code: "no_credit" }, "ms")).toMatch(/Kredit AI sudah habis/i);
+  });
+
+  it("maps 429, 503, and ai_paused to clear paused copy in EN and BM", () => {
+    expect(formatApiError(503, { code: "ai_paused" }, "en")).toMatch(/temporarily paused/i);
+    expect(formatApiError(429, {}, "ms")).toMatch(/AI berhenti sekejap/i);
+  });
+
+  it("preserves friendly 400 validation messages and falls back when empty", () => {
+    expect(formatApiError(400, { error: "Type a message first" }, "en")).toBe("Type a message first");
+    expect(formatApiError(400, {}, "en")).toMatch(/check your input/i);
+    expect(formatApiError(422, {}, "ms")).toMatch(/semak maklumat/i);
+  });
+
+  it("handles offline (0), auth (401), not found (404), and server (500) errors cleanly", () => {
+    expect(formatApiError(0, null, "en")).toMatch(/internet/i);
+    expect(formatApiError(401, null, "en")).toMatch(/session expired/i);
+    expect(formatApiError(404, null, "en")).toMatch(/not found/i);
+    expect(formatApiError(500, null, "ms")).toMatch(/masalah sementara/i);
+  });
+
+  it("detects no_credit over generic ai_paused and ignores processed messages", () => {
+    expect(detectAiBanner([{ status: "processed" }, { status: "needs_review" }])).toBeNull();
+    expect(detectAiBanner([{ status: "ai_paused", review_reason: "rate_limit" }])).toBe("ai_paused");
+    expect(
+      detectAiBanner([
+        { status: "ai_paused", review_reason: "timeout" },
+        { status: "ai_paused", ai_json: { reason: "no_credit" } },
+      ]),
+    ).toBe("no_credit");
   });
 });

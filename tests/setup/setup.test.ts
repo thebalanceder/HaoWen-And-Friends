@@ -172,7 +172,7 @@ describe("runSetupTurn (pure, writes nothing to DB)", () => {
     expect(res.reply.length).toBeGreaterThan(0);
   });
 
-  it("rethrows AiPaused so the route can show a clear paused message", async () => {
+  it("rethrows AiPaused (rate_limit and no_credit) so the route can return 503 or 402", async () => {
     await expect(
       runSetupTurn(
         { message: "hi", draft: emptyDraft("ms"), transcript: [] },
@@ -182,7 +182,18 @@ describe("runSetupTurn (pure, writes nothing to DB)", () => {
           }) as any,
         },
       ),
-    ).rejects.toBeInstanceOf(AiPaused);
+    ).rejects.toMatchObject({ name: "AiPaused", reason: "rate_limit" });
+
+    await expect(
+      runSetupTurn(
+        { message: "hi", draft: emptyDraft("en"), transcript: [] },
+        {
+          call: (async () => {
+            throw new AiPaused("no_credit");
+          }) as any,
+        },
+      ),
+    ).rejects.toMatchObject({ name: "AiPaused", reason: "no_credit" });
   });
 });
 
