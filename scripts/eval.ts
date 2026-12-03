@@ -6,6 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import * as nodeModule from "node:module";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 
 // src/lib imports are extensionless (bundler style); node type-stripping needs ".ts", so retry with it.
 type Resolve = (s: string, c: unknown) => unknown;
@@ -27,7 +28,7 @@ const SUPABASE_STUB = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   create schema auth;
   create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;`;
-const SCHEMA = readFileSync("supabase/schema.sql", "utf8");
+const SCHEMA = readFileSync("supabase/schema.sql", "utf8"); // needs pg_trgm (P33), loaded in every new PGlite below
 const SEED = readFileSync("supabase/seed.sql", "utf8");
 
 // next <dow> (0 = Sun) after today, Malaysia time, at <hour>:00. d::date: generate_series gives a timestamptz in the
@@ -181,7 +182,7 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
 
 // ── offline self-check (no ILMU): a planted wrong-price or wrong-date draft must fail grounding ──
 {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(SUPABASE_STUB + SCHEMA + SEED);
   const q: Ctx["q"] = async (sql, p) => (await db.query<any>(sql, p)).rows;
   const [m] = await q<{ id: string }>(`select m.id from messages m join customers c on c.id = m.customer_id
@@ -234,7 +235,7 @@ const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just t
 for (const c of cases) {
   if (only && !only.includes(c.id)) continue;
   if (c.image && !slip) { console.log(`${c.id} SKIP  no slip image at ${slipPath} (pass one: pnpm eval path/to/slip.jpg)`); continue; }
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   try {
     await db.exec(SUPABASE_STUB + SCHEMA + SEED + (c.setup ?? ""));
     const q: Ctx["q"] = async (sql, p) => (await db.query<any>(sql, p)).rows;
