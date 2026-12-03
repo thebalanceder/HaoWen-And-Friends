@@ -1,8 +1,8 @@
-// Unit tests for the change-target rule in orders.ts, and aiAccuracy on PGlite (schema + seed).
+// Unit tests for the change-target rule and checkDraft in orders.ts, and aiAccuracy on PGlite (schema + seed).
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { aiAccuracy, asksOrderStatus, pickTarget, type OpenOrder } from "@/lib/orders";
+import { aiAccuracy, asksOrderStatus, checkDraft, DRAFT_FALLBACK, pickTarget, type OpenOrder } from "@/lib/orders";
 import { logActivity } from "@/lib/undo";
 
 const live = { status: "open", pay_status: "unpaid" };
@@ -30,6 +30,30 @@ describe("pickTarget", () => {
   it("item + day both match one order -> it", () => {
     expect(pickTarget([A, B], { itemId: "karipap", day: "2026-12-06" })).toEqual({ id: "b" });
   });
+});
+
+describe("checkDraft (P28)", () => {
+  const ungrounded = { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
+  it("rejects a price not in the DB", () => expect(checkDraft("RM 1.50 sebiji", { prices: [1.2] })).toEqual(ungrounded));
+  it.each(["RM 1.20", "RM1.2", "rm1.20 sebiji", "Rm 1.2"])("passes the DB price written as %s", (d) =>
+    expect(checkDraft(d, { prices: [1.2] })).toEqual({ draft: d, reason: null }));
+  it("reads rm1 / RM 1,200 / RM28.00 as whole ringgit", () => {
+    expect(checkDraft("rm1 je", { prices: [1] }).reason).toBeNull();
+    expect(checkDraft("Total RM 1,200", { prices: [1200] }).reason).toBeNull();
+    expect(checkDraft("jumlah RM28.00", { prices: [8, 28] }).reason).toBeNull();
+    expect(checkDraft("rm1 je", { prices: [10] }).reason).toBe("ungrounded_draft");
+  });
+  it("every amount must be grounded, not just one", () =>
+    expect(checkDraft("Karipap RM8, lapis RM9", { prices: [8, 10] }).reason).toBe("ungrounded_draft"));
+  it("dates must be one of the allowed days (ISO or day/month)", () => {
+    const allowed = { prices: [], dates: ["2026-12-05 Sabtu/Saturday", "2026-12-06 Ahad/Sunday"] };
+    expect(checkDraft("Ambil 2026-12-05 ye", allowed).reason).toBeNull();
+    expect(checkDraft("Ambil 6/12 ye", allowed).reason).toBeNull();
+    expect(checkDraft("Ambil 2026-12-09 ye", allowed).reason).toBe("ungrounded_draft");
+    expect(checkDraft("Ambil 9/12/2026 ye", allowed).reason).toBe("ungrounded_draft");
+  });
+  it("a draft with no amount or date passes", () =>
+    expect(checkDraft("Baik kak, dah catat ye 😊", { prices: [] }).reason).toBeNull());
 });
 
 describe("aiAccuracy (P31)", () => {

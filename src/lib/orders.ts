@@ -8,7 +8,7 @@ import type { AiResult, NormalizedMessage } from "./schemas";
 export type Query = { query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
 export type Db = Query & { transaction<T>(fn: (tx: Query) => Promise<T>): Promise<T> };
 
-export type Item = { id: string; name: string; aliases: string[]; unit: string; stock_qty: number | null };
+export type Item = { id: string; name: string; aliases: string[]; unit: string; price: number; stock_qty: number | null };
 export type OpenOrder = {
   id: string; day: string | null; lines: { item_id: string; qty: number }[];
   time?: string | null; status: string; pay_status: string;
@@ -50,7 +50,7 @@ export function pickTarget(
 }
 
 export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
-  return (await q.query<Item>(`select id, name, aliases, unit, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
+  return (await q.query<Item>(`select id, name, aliases, unit, price::float8 as price, stock_qty from items where shop_id = $1 and active`, [shopId])).rows;
 }
 
 export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
@@ -113,6 +113,27 @@ export async function complaint(q: Query, shopId: string, customerId: string, me
   return { status: "needs_review", order_id: null, reason: "complaint", candidate_order_ids: ids, draft: COMPLAINT_REPLY };
 }
 
+/** Safe reply when the AI's draft quotes a price or date the DB doesn't have: no figures, so it can't misquote (P28). */
+export const DRAFT_FALLBACK =
+  "Terima kasih! Kami semak dulu dan balas sekejap lagi ya. / Thanks! We'll check and get back to you shortly.";
+
+/** What a draft may quote: DB menu prices and this customer's order totals (RM), and the 8 `weekDays` dates. */
+export type Grounding = { prices: number[]; dates?: string[] };
+
+/** Every "RM x" amount and numeric date in the draft must be in `allowed`, else the fallback replaces it and the seller
+ *  reviews. Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked. */
+export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
+  const cents = new Set(allowed.prices.map((p) => Math.round(p * 100)));
+  const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
+  const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
+  const amountsOk = [...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)]
+    .every((m) => cents.has(Math.round(Number(m[1].replace(/,/g, "") + (m[2] ?? "")) * 100)));
+  const isoOk = (draft.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []).every((d) => days.includes(d));
+  // "1/2 kotak" also reads as a date and goes to review: the safe side
+  const dmOk = [...draft.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g)].every((m) => dayMonth.has(`${+m[1]}/${+m[2]}`));
+  return amountsOk && isoOk && dmOk ? { draft, reason: null } : { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
+}
+
 /** Resolve (or create) the customer and store the incoming message as `new`. */
 export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessage) {
   const ref = m.sender ?? "unknown"; // shortcut: sender-less messages share one customer; adapters should always set sender
@@ -134,8 +155,9 @@ export async function finishMessage(
 ) {
   await q.query(`update messages set status = $2, label = $3, label_by = $4, ai_json = $5::text::jsonb where id = $1`,
     [messageId, status, ai?.label ?? null, ai ? "ai" : null, JSON.stringify(json)]);
-  // a complaint needs a look but still gets its fixed apology draft (sent only on the seller's tap)
-  if ((status === "processed" || ai?.label === "complaint") && ai?.draft) await addDraft(q, messageId, ai.draft);
+  // a complaint or an ungrounded draft needs a look but still gets its fixed safe draft (sent only on the seller's tap)
+  const fixed = ai?.label === "complaint" || json.reason === "ungrounded_draft";
+  if ((status === "processed" || fixed) && ai?.draft) await addDraft(q, messageId, ai.draft);
 }
 
 /**

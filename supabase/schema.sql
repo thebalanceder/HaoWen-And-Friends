@@ -9,6 +9,7 @@ create table shops (
   is_demo boolean not null default false,
   language text not null default 'ms',      -- ms | en (UI labels)
   tone_examples text[] not null default '{}',
+  facts text[] not null default '{}',       -- short seller facts for drafts: pickup place, halal, payment, min order (P28)
   unanswered_hours int not null default 3,
   lead_time_days int not null default 1,
   telegram_enabled boolean not null default false,
@@ -235,10 +236,10 @@ begin
     d := now() - src.created_at;
     days := (now() at time zone 'Asia/Kuala_Lumpur')::date - (src.created_at at time zone 'Asia/Kuala_Lumpur')::date;
 
-    insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples,
+    insert into shops (id, owner_user_id, name, business_type, is_demo, language, tone_examples, facts,
                        unanswered_hours, lead_time_days, telegram_enabled, expires_at, created_at)
     values (md5(src.id::text || salt)::uuid, user_id, src.name, src.business_type, true, src.language,
-            src.tone_examples, src.unanswered_hours, src.lead_time_days, false, now() + interval '24 hours', now());
+            src.tone_examples, src.facts, src.unanswered_hours, src.lead_time_days, false, now() + interval '24 hours', now());
 
     insert into items (id, shop_id, name, aliases, unit, price, unit_cost, stock_qty, low_stock_at, daily_capacity, active)
     select md5(id::text || salt)::uuid, md5(shop_id::text || salt)::uuid, name, aliases, unit, price, unit_cost,
