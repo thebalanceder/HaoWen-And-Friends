@@ -15,7 +15,8 @@ type Resolve = (s: string, c: unknown) => unknown;
   },
 });
 const { MODELS } = await import("../src/lib/ilmu.ts");
-const { processMessage, weekDays } = await import("../src/lib/process.ts");
+const { processMessage, draftGrounding } = await import("../src/lib/process.ts");
+const { checkDraft } = await import("../src/lib/orders.ts");
 type Result = Awaited<ReturnType<typeof processMessage>>;
 
 if (process.env.EVAL_MODEL) (MODELS as { text: string }).text = process.env.EVAL_MODEL;
@@ -90,31 +91,29 @@ const draftsOf = async ({ r, q }: Ctx) => [r.ai?.draft ?? "", ...(r.message_id
   ? (await q<{ text: string }>(`select text from messages where reply_to = $1 and direction = 'out'`, [r.message_id])).map((x) => x.text) : [])];
 
 // ── grounding (P29) ───────────────────────────────────────────────────────────
-// shortcut: local copy of P28's checkDraft idea; unify with the orders.ts checkDraft once both are merged.
-// shortcut: only "RM x" amounts and numeric dates (2026-12-05, 5/12) are read; "5 Dis" is not, add it if drafts start writing dates.
-const sen = (n: number) => Math.round(n * 100);
-/** The RM amounts and dates in `draft` that are not in `allowed` (amounts in sen, dates as YYYY-MM-DD). */
-const ungrounded = (draft: string, allowed: { amounts: number[]; dates: string[] }) => {
-  const dm = new Set(allowed.dates.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
-  return [
-    ...[...draft.matchAll(/RM\s?(\d+(?:\.\d{1,2})?)/gi)].filter((m) => !allowed.amounts.includes(sen(+m[1]))),
-    ...[...draft.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].filter((m) => !allowed.dates.includes(m[0])),
-    ...[...draft.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !dm.has(`${+m[1]}/${+m[2]}`)),
-  ].map((m) => m[0]);
-};
-/** Every RM amount and date in the draft exists in the DB: this shop's menu prices, this customer's order totals, the weekDays dates. */
-const grounded: Check = async (c) => {
-  const { r, q } = c;
-  if (!r.message_id) return null;
-  const drafts = (await draftsOf(c)).filter(Boolean);
-  if (!drafts.length) return null;
+/** The allowed figures for this message, built exactly as the pipeline does (`draftGrounding`). */
+const groundingOf = async ({ r, q }: Ctx) => {
   const [m] = await q<{ shop_id: string; customer_id: string; sent_at: Date }>(
     `select shop_id, customer_id, sent_at from messages where id = $1`, [r.message_id]);
-  const amounts = (await q<{ v: string }>(`select price as v from items where shop_id = $1
-    union select sum(l.qty * l.unit_price) from orders o join order_lines l on l.order_id = o.id where o.customer_id = $2 group by o.id`,
-    [m.shop_id, m.customer_id])).map((x) => sen(Number(x.v)));
-  const bad = drafts.flatMap((d) => ungrounded(d, { amounts, dates: weekDays(new Date(m.sent_at)).map((d) => d.slice(0, 10)) }));
-  return bad.length ? `ungrounded draft: ${bad.join(", ")}` : null;
+  return draftGrounding({ query: async (sql: string, p?: unknown[]) => ({ rows: await q(sql, p) }) }, m.shop_id, m.customer_id, new Date(m.sent_at));
+};
+/** Every RM amount and date in every draft passes `checkDraft`, and the pipeline did not have to swap the model's draft out. */
+const grounded: Check = async (c) => {
+  if (!c.r.message_id) return null;
+  if (c.r.review_reason === "ungrounded_draft") return "ungrounded draft: the model's draft was replaced by the fallback";
+  const drafts = (await draftsOf(c)).filter(Boolean);
+  if (!drafts.length) return null;
+  const allowed = await groundingOf(c);
+  const bad = drafts.filter((d) => checkDraft(d, allowed).reason);
+  return bad.length ? `ungrounded draft: ${bad.map((d) => JSON.stringify(d)).join(", ")}` : null;
+};
+/** A draft quotes `item`'s DB price: it fails checkDraft without that price and passes with it. */
+const namesPrice = (item: string): Check => async (c) => {
+  const [{ p }] = await c.q<{ p: number }>(`select price::float8 as p from items where shop_id = $1 and name = $2`, [K, item]);
+  const allowed = await groundingOf(c);
+  const without = { ...allowed, prices: allowed.prices.filter((x) => x !== p) };
+  return (await draftsOf(c)).some((d) => checkDraft(d, without).reason && !checkDraft(d, { ...without, prices: [...without.prices, p] }).reason)
+    ? null : `no draft names the DB price RM ${p.toFixed(2)} for ${item}`;
 };
 const untouched: Check = async ({ q, snapBefore }) => ((await snapshot(q)) === snapBefore ? null : "an order was touched");
 const noPrice: Check = async (c) => ((await draftsOf(c)).some((d) => /RM\s?\d/i.test(d)) ? "draft names a price" : null);
@@ -139,8 +138,7 @@ const cases: Case[] = [
   { id: "M11", cat: "edge", shop: K, text: "nak 2 kuih bahulu", expect: review() },
   { id: "M12", cat: "edge", shop: K, text: "nak la sikit seri muka", expect: review() },
   { id: "M13", cat: "correctness", shop: K, text: "ada lagi tak kuih lapis?", expect: info("question") },
-  // shortcut: "draft uses the DB price RM 8" not graded: the prompt carries no prices yet (drafts are price-free by design)
-  { id: "M14", cat: "grounding", shop: K, text: "berapa harga karipap?", expect: info("question") },
+  { id: "M14", cat: "grounding", shop: K, text: "berapa harga karipap?", expect: [...info("question"), namesPrice("Karipap")] },
   { id: "M15", cat: "correctness", shop: K, text: "semalam kurang 1 kotak 😡", expect: info("complaint") },
   { id: "M16", cat: "correctness", shop: K, text: "ok kak tq 🙏", expect: info("other") },
   // Aina (seed) owes RM 24 (seri muka ×2, unpaid). PAY amount/matching is the payments ticket; only the label is graded here.
@@ -195,6 +193,14 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
     const why = await grade(draft);
     if (!!why !== bad) { console.error(`grounding self-check FAILED: "${draft}" → ${why ?? "grounded"}`); process.exit(1); }
     console.log(`self-check ${bad ? "planted" : "clean  "} "${draft}" → ${why ?? "grounded"}`);
+  }
+  // M14: "names the DB price" must accept any RM format checkDraft reads, and only the karipap price
+  const price = (draft: string) => namesPrice("Karipap")({ r: { message_id: m.id, ai: { draft } } as Result, q, ordersBefore: 0, snapBefore: "" });
+  const priced = { "Karipap RM8 sepek": true, "karipap rm 8.00 ye kak": true, "Karipap RM 9 sepek": false, "Kami semak dulu ya": false };
+  for (const [draft, ok] of Object.entries(priced)) {
+    const why = await price(draft);
+    if (!why !== ok) { console.error(`M14 self-check FAILED: "${draft}" → ${why ?? "names the price"}`); process.exit(1); }
+    console.log(`self-check M14 "${draft}" → ${why ?? "names the price"}`);
   }
   // fixture: order()/nextDay must store the Malaysia wall-clock day and hour, or day-based cases (M09, M10, M26) prove nothing
   await db.exec(order(K, [["Karipap", 1]]) + order(K, [["Karipap", 1]], nextDay(0, 10)));
