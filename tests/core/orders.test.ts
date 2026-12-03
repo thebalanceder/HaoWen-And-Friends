@@ -58,6 +58,7 @@ describe("checkDraft (P28)", () => {
     const menu = { prices: [32], items: [
       { names: ["Karipap", "curry puff"], price: 8 }, { names: ["Kuih lapis", "lapis"], price: 10 }, { names: ["Seri muka", "sm"], price: 12 },
     ] };
+    const pandan = { ...menu, items: [...menu.items, { names: ["Seri muka pandan"], price: 15 }] };
     it.each(["Karipap RM8 sepek", "karipap rm 8.00, seri muka RM12 sekotak", "RM12 untuk seri muka", "Curry puff RM8 ya",
       "seri muka 2 kotak + karipap 1, jumlah RM32",
       "Ada kuih lapis lagi kak. Nak berapa kotak? Harga RM10 se kotak", "Karipap RM8. RM12 untuk seri muka"])("passes the right price on the right item: %s", (d) =>
@@ -66,6 +67,14 @@ describe("checkDraft (P28)", () => {
       expect(checkDraft(d, menu)).toEqual(ungrounded));
     it.each(["Baik kak, harga kuih bahulu ialah RM10 se kotak", "Kuih bahulu? RM12 sekotak", "Bahulu RM8 je"])(
       "rejects an off-menu item with a price: %s", (d) => expect(checkDraft(d, menu)).toEqual(ungrounded));
+    it.each([
+      "RM12 untuk seri muka pandan", // a name inside a longer name: the longest wins
+      "Kuih lapis ada kak, kuih bahulu RM10 sekotak", "Karipap habis kak. Kuih bahulu RM8?", "Karipap RM8. Bahulu pun RM8 je",
+      "Karipap RM32 sepek", // an order total on an item is not that item's price
+      "Karipap 9 ringgit sepek",
+    ])("rejects (review findings): %s", (d) => expect(checkDraft(d, pandan)).toEqual(ungrounded));
+    it.each(["Seri muka pandan RM15", "RM15 untuk seri muka pandan, seri muka RM12", "Karipap 8 ringgit sepek", "Karipap RM8, total RM32"])(
+      "passes with a longer name, ringgit, or a stated total: %s", (d) => expect(checkDraft(d, pandan).reason).toBeNull());
     it("leaves a draft with no price unchanged", () =>
       expect(checkDraft("Kuih bahulu tak ada kak, kami semak dulu ya", menu)).toEqual({ draft: "Kuih bahulu tak ada kak, kami semak dulu ya", reason: null }));
     it("still fails safe on a fraction read as a date", () =>
