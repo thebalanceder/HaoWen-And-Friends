@@ -35,14 +35,17 @@ describe("pickTarget", () => {
 describe("checkDraft (P28)", () => {
   const ungrounded = { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
   it("rejects a price not in the DB", () => expect(checkDraft("RM 1.50 sebiji", { prices: [1.2] })).toEqual(ungrounded));
-  it.each(["RM 1.20", "RM1.2", "rm1.20 sebiji", "Rm 1.2"])("passes the DB price written as %s", (d) =>
-    expect(checkDraft(d, { prices: [1.2] })).toEqual({ draft: d, reason: null }));
+  const kuih = (price: number) => ({ prices: [], items: [{ names: ["Kuih"], price }] });
+  it.each(["Kuih RM 1.20", "Kuih RM1.2", "kuih rm1.20 sebiji", "Kuih: Rm 1.2"])("passes the DB price written as %s", (d) =>
+    expect(checkDraft(d, kuih(1.2))).toEqual({ draft: d, reason: null }));
   it("reads rm1 / RM 1,200 / RM28.00 as whole ringgit", () => {
-    expect(checkDraft("rm1 je", { prices: [1] }).reason).toBeNull();
+    expect(checkDraft("Kuih rm1 je", kuih(1)).reason).toBeNull();
     expect(checkDraft("Total RM 1,200", { prices: [1200] }).reason).toBeNull();
     expect(checkDraft("jumlah RM28.00", { prices: [8, 28] }).reason).toBeNull();
-    expect(checkDraft("rm1 je", { prices: [10] }).reason).toBe("ungrounded_draft");
+    expect(checkDraft("Kuih rm1 je", kuih(10)).reason).toBe("ungrounded_draft");
   });
+  it.each(["RM 1.20", "rm1.20 sebiji"])("rejects a bare amount with no item or total word: %s", (d) =>
+    expect(checkDraft(d, { prices: [1.2], items: [{ names: ["Kuih"], price: 1.2 }] })).toEqual(ungrounded));
   it("every amount must be grounded, not just one", () =>
     expect(checkDraft("Karipap RM8, lapis RM9", { prices: [8, 10] }).reason).toBe("ungrounded_draft"));
   it("dates must be one of the allowed days (ISO or day/month)", () => {
@@ -54,6 +57,53 @@ describe("checkDraft (P28)", () => {
   });
   it("a draft with no amount or date passes", () =>
     expect(checkDraft("Baik kak, dah catat ye 😊", { prices: [] }).reason).toBeNull());
+  describe("item-aware prices", () => {
+    const menu = { prices: [32], items: [
+      { names: ["Karipap", "curry puff"], price: 8 }, { names: ["Kuih lapis", "lapis"], price: 10 }, { names: ["Seri muka", "sm", "kuih seri muka"], price: 12 },
+    ] };
+    const pandan = { ...menu, prices: [24, 32], items: [...menu.items, { names: ["Seri muka pandan"], price: 15 }] };
+    it.each(["Karipap RM8 sepek", "karipap rm 8.00, seri muka RM12 sekotak", "Curry puff RM8 ya",
+      "seri muka 2 kotak + karipap 1, jumlah RM32"])("passes the right price on the right item: %s", (d) =>
+      expect(checkDraft(d, menu)).toEqual({ draft: d, reason: null }));
+    it.each(["Kuih lapis RM8", "Karipap RM12, seri muka RM8", "Seri muka RM 10 sekotak"])("rejects a real price on the wrong item: %s", (d) =>
+      expect(checkDraft(d, menu)).toEqual(ungrounded));
+    it.each(["Baik kak, harga kuih bahulu ialah RM10 se kotak", "Kuih bahulu? RM12 sekotak", "Bahulu RM8 je"])(
+      "rejects an off-menu item with a price: %s", (d) => expect(checkDraft(d, menu)).toEqual(ungrounded));
+    it.each([
+      "RM12 untuk seri muka pandan", // a name inside a longer name: the longest wins
+      "Kuih lapis ada kak, kuih bahulu RM10 sekotak", "Karipap habis kak. Kuih bahulu RM8?", "Karipap RM8. Bahulu pun RM8 je",
+      "Karipap RM32 sepek", // an order total on an item is not that item's price
+      "Karipap 9 ringgit sepek",
+    ])("rejects (review findings): %s", (d) => expect(checkDraft(d, pandan)).toEqual(ungrounded));
+    it.each([ // strict whitelist: only "<item> RM<price>" and "Jumlah RM<total>" pass (24 is an order total)
+      "RM12 untuk kuih seri muka pandan", "Kuih lapis ada kak! RM10 untuk bahulu", "Lapis ada. Harga RM10 untuk bahulu",
+      "RM24 untuk karipap", "Kuih bahulu RM24 sekotak", "Karipap ya kak. RM24 sepek", "Jumlah karipap RM24 sepek",
+      "Seri muka pandan RM12", "Karipap 9 ringgit sepek",
+      "RM12 untuk seri muka", "Harga RM10 se kotak", "Karipap RM8. RM12 untuk seri muka", // shapes the old rule allowed
+      "Seri muka pandan ialah RM12", "Kuih bahulu ialah RM8", "Karipap habis, bahulu ialah RM8", "Karipap ialah adalah RM8",
+      "Kek lapis RM10", "Bahulu lapis RM10", "Mini karipap RM8", "bahulu karipap RM8", "Roti sm RM12",
+      "Bahulu dan karipap RM8", "Bahulu ni karipap RM8", "Kek se lapis RM10", "Kek-lapis RM10", // off-menu word before a name
+    ])("rejects any other shape: %s", (d) => expect(checkDraft(d, pandan)).toEqual(ungrounded));
+    it.each(["Karipap RM8 sepek", "Seri muka pandan: RM15", "Jumlah RM24 ya kak", "Seri muka pandan RM15, seri muka RM12",
+      "Karipap 8 ringgit sepek", "Karipap RM8, total RM32", "Kuih seri muka (RM12)", "Karipap @ RM8", "Semua = RM24",
+      "harga karipap ialah RM8", "Karipap adalah RM8 sepek", "Seri muka pandan: cuma RM15", "Ada kak, karipap RM8", "Harga karipap RM8"])(
+      "passes an item price or a stated total: %s", (d) => expect(checkDraft(d, pandan).reason).toBeNull());
+    it("leaves a draft with no price unchanged", () =>
+      expect(checkDraft("Kuih bahulu tak ada kak, kami semak dulu ya", menu)).toEqual({ draft: "Kuih bahulu tak ada kak, kami semak dulu ya", reason: null }));
+    it("still fails safe on a fraction read as a date", () =>
+      expect(checkDraft("Karipap RM8, 1/2 kotak pun boleh", menu)).toEqual(ungrounded));
+    it("an alias two items share passes only a price both have", () => {
+      const shared = { prices: [], items: [{ names: ["Kuih A", "kuih"], price: 5 }, { names: ["Kuih B", "kuih"], price: 6 }] };
+      expect(checkDraft("Kuih RM5", shared)).toEqual(ungrounded);
+      expect(checkDraft("Kuih A RM5", shared).reason).toBeNull();
+    });
+    const shirt = { prices: [], items: [...menu.items, { names: ["Kemeja biru (M)"], price: 25 }] };
+    it.each(["Ok sis, nak kemeja biru (M) RM25 ya", "Boleh kak, ambil karipap RM8", "Tambah 1 karipap RM8",
+      "Ok sis, Ayu kira 3 helai Kemeja biru (M) RM25"])("passes a name after a filler word or a quantity: %s", (d) =>
+      expect(checkDraft(d, shirt).reason).toBeNull());
+    it.each(["3 helai Kemeja biru (M) RM75", "2 bahulu karipap RM8", "2 kotak kek lapis RM10"])(
+      "a quantity still needs the unit price and a menu name: %s", (d) => expect(checkDraft(d, shirt)).toEqual(ungrounded));
+  });
 });
 
 describe("aiAccuracy (P31)", () => {

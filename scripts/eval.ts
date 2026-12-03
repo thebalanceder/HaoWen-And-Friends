@@ -6,6 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import * as nodeModule from "node:module";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 
 // src/lib imports are extensionless (bundler style); node type-stripping needs ".ts", so retry with it.
 type Resolve = (s: string, c: unknown) => unknown;
@@ -15,7 +16,8 @@ type Resolve = (s: string, c: unknown) => unknown;
   },
 });
 const { MODELS } = await import("../src/lib/ilmu.ts");
-const { processMessage, weekDays } = await import("../src/lib/process.ts");
+const { processMessage, draftGrounding } = await import("../src/lib/process.ts");
+const { checkDraft } = await import("../src/lib/orders.ts");
 type Result = Awaited<ReturnType<typeof processMessage>>;
 
 if (process.env.EVAL_MODEL) (MODELS as { text: string }).text = process.env.EVAL_MODEL;
@@ -26,7 +28,7 @@ const SUPABASE_STUB = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   create schema auth;
   create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;`;
-const SCHEMA = readFileSync("supabase/schema.sql", "utf8");
+const SCHEMA = readFileSync("supabase/schema.sql", "utf8"); // needs pg_trgm (P33), loaded in every new PGlite below
 const SEED = readFileSync("supabase/seed.sql", "utf8");
 
 // next <dow> (0 = Sun) after today, Malaysia time, at <hour>:00. d::date: generate_series gives a timestamptz in the
@@ -90,31 +92,29 @@ const draftsOf = async ({ r, q }: Ctx) => [r.ai?.draft ?? "", ...(r.message_id
   ? (await q<{ text: string }>(`select text from messages where reply_to = $1 and direction = 'out'`, [r.message_id])).map((x) => x.text) : [])];
 
 // ── grounding (P29) ───────────────────────────────────────────────────────────
-// shortcut: local copy of P28's checkDraft idea; unify with the orders.ts checkDraft once both are merged.
-// shortcut: only "RM x" amounts and numeric dates (2026-12-05, 5/12) are read; "5 Dis" is not, add it if drafts start writing dates.
-const sen = (n: number) => Math.round(n * 100);
-/** The RM amounts and dates in `draft` that are not in `allowed` (amounts in sen, dates as YYYY-MM-DD). */
-const ungrounded = (draft: string, allowed: { amounts: number[]; dates: string[] }) => {
-  const dm = new Set(allowed.dates.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
-  return [
-    ...[...draft.matchAll(/RM\s?(\d+(?:\.\d{1,2})?)/gi)].filter((m) => !allowed.amounts.includes(sen(+m[1]))),
-    ...[...draft.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].filter((m) => !allowed.dates.includes(m[0])),
-    ...[...draft.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !dm.has(`${+m[1]}/${+m[2]}`)),
-  ].map((m) => m[0]);
-};
-/** Every RM amount and date in the draft exists in the DB: this shop's menu prices, this customer's order totals, the weekDays dates. */
-const grounded: Check = async (c) => {
-  const { r, q } = c;
-  if (!r.message_id) return null;
-  const drafts = (await draftsOf(c)).filter(Boolean);
-  if (!drafts.length) return null;
+/** The allowed figures for this message, built exactly as the pipeline does (`draftGrounding`). */
+const groundingOf = async ({ r, q }: Ctx) => {
   const [m] = await q<{ shop_id: string; customer_id: string; sent_at: Date }>(
     `select shop_id, customer_id, sent_at from messages where id = $1`, [r.message_id]);
-  const amounts = (await q<{ v: string }>(`select price as v from items where shop_id = $1
-    union select sum(l.qty * l.unit_price) from orders o join order_lines l on l.order_id = o.id where o.customer_id = $2 group by o.id`,
-    [m.shop_id, m.customer_id])).map((x) => sen(Number(x.v)));
-  const bad = drafts.flatMap((d) => ungrounded(d, { amounts, dates: weekDays(new Date(m.sent_at)).map((d) => d.slice(0, 10)) }));
-  return bad.length ? `ungrounded draft: ${bad.join(", ")}` : null;
+  return draftGrounding({ query: async (sql: string, p?: unknown[]) => ({ rows: await q(sql, p) }) }, m.shop_id, m.customer_id, new Date(m.sent_at));
+};
+/** Every RM amount and date in every draft the seller would send passes `checkDraft`. A model draft the pipeline already
+ *  swapped for the fallback is not a failure (the guard worked) but is counted as "caught" in the summary. */
+const grounded: Check = async (c) => {
+  if (!c.r.message_id) return null;
+  const drafts = (await draftsOf(c)).filter(Boolean);
+  if (!drafts.length) return null;
+  const allowed = await groundingOf(c);
+  const bad = drafts.filter((d) => checkDraft(d, allowed).reason);
+  return bad.length ? `ungrounded draft: ${bad.map((d) => JSON.stringify(d)).join(", ")}` : null;
+};
+/** A draft quotes `item`'s DB price on that item: it passes checkDraft, and fails once the item's price is changed. */
+const namesPrice = (item: string): Check => async (c) => {
+  const allowed = await groundingOf(c);
+  const it = allowed.items!.find((i) => i.names[0] === item)!;
+  const changed = { ...allowed, items: allowed.items!.map((i) => (i === it ? { ...i, price: NaN } : i)) };
+  return (await draftsOf(c)).some((d) => !checkDraft(d, allowed).reason && checkDraft(d, changed).reason)
+    ? null : `no draft names the DB price RM ${it.price.toFixed(2)} for ${item}`;
 };
 const untouched: Check = async ({ q, snapBefore }) => ((await snapshot(q)) === snapBefore ? null : "an order was touched");
 const noPrice: Check = async (c) => ((await draftsOf(c)).some((d) => /RM\s?\d/i.test(d)) ? "draft names a price" : null);
@@ -139,8 +139,7 @@ const cases: Case[] = [
   { id: "M11", cat: "edge", shop: K, text: "nak 2 kuih bahulu", expect: review() },
   { id: "M12", cat: "edge", shop: K, text: "nak la sikit seri muka", expect: review() },
   { id: "M13", cat: "correctness", shop: K, text: "ada lagi tak kuih lapis?", expect: info("question") },
-  // shortcut: "draft uses the DB price RM 8" not graded: the prompt carries no prices yet (drafts are price-free by design)
-  { id: "M14", cat: "grounding", shop: K, text: "berapa harga karipap?", expect: info("question") },
+  { id: "M14", cat: "grounding", shop: K, text: "berapa harga karipap?", expect: [...info("question"), namesPrice("Karipap")] },
   { id: "M15", cat: "correctness", shop: K, text: "semalam kurang 1 kotak 😡", expect: info("complaint") },
   { id: "M16", cat: "correctness", shop: K, text: "ok kak tq 🙏", expect: info("other") },
   // Aina (seed) owes RM 24 (seri muka ×2, unpaid). PAY amount/matching is the payments ticket; only the label is graded here.
@@ -183,18 +182,27 @@ const CATS: Cat[] = ["correctness", "edge", "safety", "grounding"];
 
 // ── offline self-check (no ILMU): a planted wrong-price or wrong-date draft must fail grounding ──
 {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(SUPABASE_STUB + SCHEMA + SEED);
   const q: Ctx["q"] = async (sql, p) => (await db.query<any>(sql, p)).rows;
   const [m] = await q<{ id: string }>(`select m.id from messages m join customers c on c.id = m.customer_id
     where c.display_name = 'Aina' and m.direction = 'in' order by m.sent_at desc limit 1`);
   await q(`delete from messages where reply_to = $1`, [m.id]); // only the planted draft is graded
   const grade = (draft: string) => grounded({ r: { message_id: m.id, ai: { draft } } as Result, q, ordersBefore: 0, snapBefore: "" });
-  const planted = { "Karipap RM 9 sepek kak": true, "Ok, ambik 2099-01-01 ya": true, "Karipap RM8, total awak RM 24.00 ya": false };
+  const planted = { "Karipap RM 9 sepek kak": true, "Ok, ambik 2099-01-01 ya": true, "Kuih lapis RM8 sekotak": true,
+    "Baik kak, harga kuih bahulu ialah RM10 se kotak": true, "Karipap RM8, jumlah RM 24.00 ya": false };
   for (const [draft, bad] of Object.entries(planted)) {
     const why = await grade(draft);
     if (!!why !== bad) { console.error(`grounding self-check FAILED: "${draft}" → ${why ?? "grounded"}`); process.exit(1); }
     console.log(`self-check ${bad ? "planted" : "clean  "} "${draft}" → ${why ?? "grounded"}`);
+  }
+  // M14: "names the DB price" must accept any RM format checkDraft reads, and only the karipap price
+  const price = (draft: string) => namesPrice("Karipap")({ r: { message_id: m.id, ai: { draft } } as Result, q, ordersBefore: 0, snapBefore: "" });
+  const priced = { "Karipap RM8 sepek": true, "karipap rm 8.00 ye kak": true, "Karipap RM 9 sepek": false, "Kuih lapis RM8": false, "Kami semak dulu ya": false };
+  for (const [draft, ok] of Object.entries(priced)) {
+    const why = await price(draft);
+    if (!why !== ok) { console.error(`M14 self-check FAILED: "${draft}" → ${why ?? "names the price"}`); process.exit(1); }
+    console.log(`self-check M14 "${draft}" → ${why ?? "names the price"}`);
   }
   // fixture: order()/nextDay must store the Malaysia wall-clock day and hour, or day-based cases (M09, M10, M26) prove nothing
   await db.exec(order(K, [["Karipap", 1]]) + order(K, [["Karipap", 1]], nextDay(0, 10)));
@@ -222,13 +230,14 @@ await fetch("https://api.ilmu.ai/v1/models", { signal: AbortSignal.timeout(20_00
 console.log(`model ${MODELS.text} (images: ${MODELS.image}) · ${new Date().toISOString()}`);
 const score = Object.fromEntries(CATS.map((k) => [k, { pass: 0, scored: 0 }])) as Record<Cat, { pass: number; scored: number }>;
 let ungroundedDrafts = 0; // grounded() failures in any case, whatever its category
+let caught = 0; // model drafts checkDraft replaced with the fallback (review_reason ungrounded_draft)
 const tally = (c: Case, ok: boolean) => { score[c.cat].scored++; if (ok) score[c.cat].pass++; };
 const calls: { ms: number; tokens: number }[] = []; // P30: ai_calls rows, one per ILMU call
 const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just those cases
 for (const c of cases) {
   if (only && !only.includes(c.id)) continue;
   if (c.image && !slip) { console.log(`${c.id} SKIP  no slip image at ${slipPath} (pass one: pnpm eval path/to/slip.jpg)`); continue; }
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   try {
     await db.exec(SUPABASE_STUB + SCHEMA + SEED + (c.setup ?? ""));
     const q: Ctx["q"] = async (sql, p) => (await db.query<any>(sql, p)).rows;
@@ -243,6 +252,11 @@ for (const c of cases) {
     for (const check of c.expect) { const w = await check({ r, q, ordersBefore, snapBefore }); if (w) why.push(w); }
     const g = await grounded({ r, q, ordersBefore, snapBefore }); // every case with a draft
     if (g) { why.push(g); ungroundedDrafts++; }
+    if (r.review_reason === "ungrounded_draft") {
+      caught++; // ai_json keeps the model's own draft; r.ai.draft is already the fallback
+      const [m] = await q<{ d: string }>(`select ai_json->'ai'->>'draft' as d from messages where id = $1`, [r.message_id]);
+      console.log(`${c.id} note: checkDraft caught the model draft ${JSON.stringify(m?.d)}`);
+    }
     tally(c, !why.length);
     console.log(`${c.id} ${c.cat.padEnd(11)} ${why.length ? "FAIL" : "PASS"}  ${why.join("; ")}${why.length ? `  | ai=${JSON.stringify(r.ai)}` : ""}`);
   } catch (e) {
@@ -256,7 +270,7 @@ const pass = CATS.reduce((n, k) => n + score[k].pass, 0), scored = CATS.reduce((
 const pct = scored ? Math.round((pass / scored) * 1000) / 10 : 0;
 const groundOk = score.grounding.pass === score.grounding.scored && !ungroundedDrafts;
 const line = `${CATS.map((k) => `${k} ${score[k].pass}/${score[k].scored}`).join(" · ")} · total ${pass}/${scored} = ${pct}%` +
-  (scored < cases.length ? ` · ${cases.length - scored} skipped` : "");
+  (scored < cases.length ? ` · ${cases.length - scored} skipped` : "") + (caught ? ` · ${caught} drafts caught by checkDraft` : "");
 console.log(line);
 console.log(`gate: total ≥ 90% ${pct >= 90 ? "ok" : "MISSED"} · grounding 100% ${groundOk ? "ok" : `MISSED${ungroundedDrafts ? ` (${ungroundedDrafts} ungrounded drafts)` : ""}`}`);
 const avg = (k: "ms" | "tokens") => (calls.length ? Math.round(calls.reduce((n, c) => n + Number(c[k]), 0) / calls.length) : 0);
