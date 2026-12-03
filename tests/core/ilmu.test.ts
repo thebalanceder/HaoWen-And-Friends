@@ -78,6 +78,39 @@ describe("callJson", () => {
     await expect(callJson("hi", Schema)).rejects.toBe(boom);
   });
 
+  describe("onCall (P30)", () => {
+    it("gets the tokens from res.usage, outcome ok and ms >= 0", async () => {
+      create.mockResolvedValueOnce({ ...reply('{"label":"order","qty":2}'), usage: { prompt_tokens: 120, completion_tokens: 30 } });
+      const onCall = vi.fn();
+      await callJson("hi", Schema, [], onCall);
+      expect(onCall).toHaveBeenCalledOnce();
+      const m = onCall.mock.calls[0][0];
+      expect(m).toMatchObject({ model: MODELS.text, prompt_tokens: 120, completion_tokens: 30, outcome: "ok" });
+      expect(m.ms).toBeGreaterThanOrEqual(0);
+    });
+
+    it("a timeout gives outcome paused", async () => {
+      create.mockRejectedValueOnce(new APIConnectionTimeoutError());
+      const onCall = vi.fn();
+      await expect(callJson("hi", Schema, [], onCall)).rejects.toBeInstanceOf(AiPaused);
+      expect(onCall).toHaveBeenCalledWith(expect.objectContaining({ outcome: "paused", prompt_tokens: 0, completion_tokens: 0 }));
+    });
+
+    it("bad JSON gives outcome invalid, with the tokens spent", async () => {
+      create.mockResolvedValueOnce({ ...reply("not json"), usage: { prompt_tokens: 50, completion_tokens: 5 } });
+      const onCall = vi.fn();
+      await expect(callJson("hi", Schema, ["data:image/png;base64,AAA"], onCall)).rejects.toBeInstanceOf(AiInvalid);
+      expect(onCall).toHaveBeenCalledWith(expect.objectContaining({ model: MODELS.image, prompt_tokens: 50, completion_tokens: 5, outcome: "invalid" }));
+    });
+
+    it("other errors are not logged", async () => {
+      create.mockRejectedValueOnce(new APIError(500, {}, "boom", new Headers()));
+      const onCall = vi.fn();
+      await callJson("hi", Schema, [], onCall).catch(() => {});
+      expect(onCall).not.toHaveBeenCalled();
+    });
+  });
+
   it("refuses to run without ILMU_API_KEY", async () => {
     delete process.env.ILMU_API_KEY;
     await expect(callJson("hi", Schema)).rejects.toThrow(/ILMU_API_KEY/);

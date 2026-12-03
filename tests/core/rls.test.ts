@@ -9,7 +9,7 @@ const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const TABLES = [
   "shops", "items", "ingredients", "recipe_lines", "customers", "messages", "real_messages",
-  "orders", "order_lines", "payments", "activity_log", "chat_imports", "setup_sessions",
+  "orders", "order_lines", "payments", "activity_log", "chat_imports", "setup_sessions", "ai_calls",
 ];
 
 // What Supabase provides before our schema runs.
@@ -99,6 +99,14 @@ describe("RLS + clone_demo_shop", () => {
 
   it("a second user sees 0 rows in every table", async () => {
     for (const t of TABLES) expect(await asUser(B, () => count(t)), t).toBe(0);
+  });
+
+  it("a second user sees 0 of A's ai_calls (P30)", async () => {
+    const shopA = (await db.query<{ id: string }>(`select id from shops where owner_user_id = $1 limit 1`, [A])).rows[0].id;
+    await asUser(A, () => db.query(`insert into ai_calls (shop_id, model, ms, outcome) values ($1, 'm', 10, 'ok')`, [shopA]));
+    expect(await asUser(A, () => count("ai_calls"))).toBe(1);
+    expect(await asUser(B, () => count("ai_calls"))).toBe(0);
+    await asUser(B, () => expect(db.query(`insert into ai_calls (shop_id, model, ms, outcome) values ($1, 'm', 10, 'ok')`, [shopA])).rejects.toThrow(/row-level security/));
   });
 
   it("a second user cannot write into A's shop or clone for A", async () => {

@@ -1,5 +1,6 @@
 // processMessage: the main seam. Store the message, one ILMU call, zod, then deterministic rules in orders.ts.
-import { AiInvalid, AiPaused, callJson } from "./ilmu";
+import { loggedCall } from "./aiCalls";
+import { AiInvalid, AiPaused } from "./ilmu";
 import { applyAi, asksOrderStatus, complaint, COMPLAINT_REPLY,finishMessage, loadItems, namesOtherCustomer, openOrders, OutOfStock, saveIncoming, statusReply, type Db, type Outcome, type Query } from "./orders";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
@@ -61,7 +62,7 @@ export async function processMessage(shopId: string, msg: NormalizedMessage, db:
 
   let ai: AiResult;
   try {
-    ai = await callJson(await buildPrompt(db, shopId, customerId, m), AiResult, m.image ? [m.image] : []);
+    ai = await loggedCall(db, shopId, messageId, await buildPrompt(db, shopId, customerId, m), AiResult, m.image ? [m.image] : []);
   } catch (e) {
     if (!(e instanceof AiPaused || e instanceof AiInvalid)) throw e;
     // paused: the message stays in the inbox for a retry; invalid output: nothing is guessed

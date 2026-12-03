@@ -141,6 +141,7 @@ try {
 await fetch("https://api.ilmu.ai/v1/models", { signal: AbortSignal.timeout(20_000) }).catch(() => {});
 console.log(`model ${MODELS.text} (images: ${MODELS.image}) · ${new Date().toISOString()}`);
 let pass = 0, scored = 0;
+const calls: { ms: number; tokens: number }[] = []; // P30: ai_calls rows, one per ILMU call
 const only = process.env.EVAL_ONLY?.split(","); // EVAL_ONLY=M07,M11 runs just those cases
 for (const c of cases) {
   if (only && !only.includes(c.id)) continue;
@@ -153,6 +154,7 @@ for (const c of cases) {
     const r = await processMessage(c.shop, {
       sender: c.sender ?? "Eval", text: c.text, image: c.image ? slip! : undefined, sent_at: new Date().toISOString(), channel: "paste",
     }, db);
+    calls.push(...await q<{ ms: number; tokens: number }>(`select ms, prompt_tokens + completion_tokens as tokens from ai_calls`));
     if (r.status === "ai_paused") { console.log(`${c.id} PAUSED ${r.review_reason}: stopping, nothing scored`); process.exit(1); }
     const why = [];
     for (const check of c.expect) { const w = await check({ r, q, ordersBefore }); if (w) why.push(w); }
@@ -168,4 +170,6 @@ for (const c of cases) {
 }
 const pct = scored ? Math.round((pass / scored) * 1000) / 10 : 0;
 console.log(`${pass}/${scored} passed = ${pct}% (target ≥ 90%)${scored < cases.length ? ` · ${cases.length - scored} skipped` : ""}`);
+const avg = (k: "ms" | "tokens") => (calls.length ? Math.round(calls.reduce((n, c) => n + Number(c[k]), 0) / calls.length) : 0);
+console.log(`avg per call: ${avg("ms")} ms · ${avg("tokens")} tokens (${calls.length} calls)`);
 process.exit(pct >= 90 ? 0 : 1);

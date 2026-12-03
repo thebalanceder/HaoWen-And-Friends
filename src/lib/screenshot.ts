@@ -2,7 +2,8 @@
 // Only left-side (customer) bubbles go to processMessage; right-side (seller) bubbles are never stored.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { AiInvalid, AiPaused, callJson } from "./ilmu";
+import { loggedCall } from "./aiCalls";
+import { AiInvalid, AiPaused } from "./ilmu";
 import { finishMessage, saveIncoming, type Db } from "./orders";
 import { processMessage } from "./process";
 import type { NormalizedMessage, ProcessResult } from "./schemas";
@@ -79,7 +80,7 @@ export async function importScreenshot(shopId: string, image: string, db: Db, op
   const fallback = `screenshot ${randomUUID().slice(0, 8)}`;
   let read: ScreenshotRead;
   try {
-    read = await callJson(PROMPT, ScreenshotRead, [image]);
+    read = await loggedCall(db, shopId, null, PROMPT, ScreenshotRead, [image]);
   } catch (e) {
     if (!(e instanceof AiPaused || e instanceof AiInvalid)) throw e;
     // keep the screenshot itself so the seller can retry or read it by hand
