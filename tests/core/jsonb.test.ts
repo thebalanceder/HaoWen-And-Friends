@@ -74,7 +74,7 @@ describe("jsonb writes store objects (#78)", () => {
       entityId: AINA_ORDER, before, after: await orderSnapshot(db, AINA_ORDER) });
     const row = await one(`select jsonb_typeof(before) b, jsonb_typeof(after) a from activity_log where id = $1`, [id]);
     expect(row).toEqual({ b: "object", a: "object" });
-    await undo(db, id);
+    await undo(db, KUIH, id);
     expect((await one(`select qty from order_lines where order_id = $1`, [AINA_ORDER])).qty).toBe(2);
   });
 });

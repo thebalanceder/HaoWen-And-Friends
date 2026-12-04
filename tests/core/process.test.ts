@@ -247,9 +247,9 @@ describe("processMessage", () => {
   it("stock: undoing a created order gives its stock back, undoing that takes it again", async () => {
     const first = await run(AYU, "stock-order.json");
     const created = await one<{ id: number }>(`select id from activity_log where entity_id = $1 and kind = 'order_created'`, [first.order_id]);
-    const undoId = await undo(db, Number(created!.id));
+    const undoId = await undo(db, AYU, Number(created!.id));
     expect(await left("Kemeja putih (L)")).toBe(3);
-    await undo(db, undoId);
+    await undo(db, AYU, undoId);
     expect(await left("Kemeja putih (L)")).toBe(1);
   });
 

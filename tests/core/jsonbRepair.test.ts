@@ -52,7 +52,7 @@ describe("repairJsonb (#90)", () => {
 
     expect(await one(`select jsonb_typeof(before) b, jsonb_typeof(after) a from activity_log where id = $1`, [id]))
       .toEqual({ b: "object", a: "object" });
-    await undo(db, Number(id));
+    await undo(db, KUIH, Number(id));
     expect((await one(`select qty from order_lines where order_id = $1`, [AINA_ORDER])).qty).toBe(2);
     const look = (await loadLook(db, KUIH)).find((l) => l.messageId === m.id);
     expect(look?.reason).toBe("ambiguous_order");
