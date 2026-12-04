@@ -10,6 +10,7 @@ import { LangToggle } from "@/components/LangToggle";
 import { Skeleton } from "@/components/Skeleton";
 import { StatCard } from "@/components/StatCard";
 import { StatusChip } from "@/components/StatusChip";
+import { detectAiBanner, formatApiError, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
 import type { Label, PlanResult } from "@/lib/schemas";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import "./demo.css";
@@ -17,7 +18,7 @@ import "./demo.css";
 type Shop = { id: string; name: string; business_type: string; expires_at: string };
 type Msg = {
   id: string; direction: "in" | "out"; channel: string; text: string | null; label: string | null;
-  status: string; sent_at: string; customers?: { display_name: string } | null;
+  status: string; sent_at: string; ai_json?: { reason?: string | null } | null; customers?: { display_name: string } | null;
 };
 type State = { shop: Shop; shops: Shop[]; date: string; plan: PlanResult; inbox: Msg[]; phone: Msg[]; messageCount: number };
 
@@ -29,23 +30,28 @@ const CHIPS: Record<string, string[]> = {
 const LABELS = new Set<string>(["order", "change", "cancel", "payment", "question", "complaint", "other"]);
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-/** Which BM/EN line explains a failed call: 400 bad input, 404 demo copy gone, anything else network/server. */
-const errorKey = (e: unknown): StringKey => {
-  const status = (e as { status?: number }).status;
-  return status === 400 ? "demo.error_input" : status === 404 ? "demo.error_expired" : "demo.error_hint";
-};
 const rm = (n: number) => `RM${n.toFixed(2)}`;
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
+type Failure = { status: number; body: ApiErrorBody | null };
+type Paused = { status?: string; review_reason?: string | null };
+
+// P21 error handling: keep the status and body so formatApiError can explain it in BM/EN; 0 = no connection.
 async function call<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, url.includes("/state")
-    ? undefined
-    : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
-  const json = await res.json().catch(() => ({}));
-  // the API's English error text is not shown; the status picks a BM/EN line instead
-  if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
+  let res: Response;
+  try {
+    res = await fetch(url, url.includes("/state")
+      ? undefined
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  } catch {
+    throw { status: 0, body: null } satisfies Failure;
+  }
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw { status: res.status, body: json as ApiErrorBody | null } satisfies Failure;
   return json as T;
 }
+const toFailure = (e: unknown): Failure =>
+  typeof (e as Failure)?.status === "number" ? (e as Failure) : { status: 500, body: null };
 
 /** Counts up to `value` over ~700 ms; jumps straight there for reduced motion. */
 function useCountUp(value: number) {
@@ -84,7 +90,8 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const [shops, setShops] = useState<Shop[]>([]);
   const [state, setState] = useState<State>();
   const [busy, setBusy] = useState<"start" | "load" | "send" | "paste" | "reset" | "">("start");
-  const [error, setError] = useState<StringKey>();
+  const [error, setError] = useState<Failure>();
+  const [bannerOverride, setBannerOverride] = useState<AiBannerKind>(null);
   const [text, setText] = useState("");
   const [view, setView] = useState<"customer" | "seller">("customer");
   const [unseen, setUnseen] = useState(0);
@@ -103,7 +110,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
       await fn();
       return true;
     } catch (e) {
-      setError(errorKey(e));
+      setError(toFailure(e));
       return false;
     } finally {
       setBusy("");
@@ -130,14 +137,16 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     started.current = true;
   }, [start]);
   useEffect(() => {
-    if (shopId) run("load", () => load(shopId), () => load(shopId).catch((e) => setError(errorKey(e))));
+    if (shopId) run("load", () => load(shopId), () => load(shopId).catch((e) => setError(toFailure(e))));
   }, [shopId, run, load]);
 
   const send = async (message: string) => {
     if (!shopId || !message.trim()) return;
     let order = false;
     const ok = await run("send", async () => {
-      order = !!(await call<{ order_id: string | null }>("/api/simulator", { shopId, text: message.trim() })).order_id;
+      const res = await call<{ order_id: string | null } & Paused>("/api/simulator", { shopId, text: message.trim() });
+      order = !!res.order_id;
+      setBannerOverride(detectAiBanner([res]));
       setText("");
       await load(shopId);
     }, () => send(message));
@@ -147,11 +156,13 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     }
   };
   const paste = () => shopId && run("paste", async () => {
-    await call("/api/demo/paste", { shopId });
+    const res = await call<{ results?: Paused[] }>("/api/demo/paste", { shopId });
+    setBannerOverride(detectAiBanner(res.results ?? []));
     await load(shopId);
   }, paste);
   const reset = () => run("reset", async () => {
     pick((await call<{ shops: Shop[] }>("/api/demo/reset")).shops, state?.shop.name);
+    setBannerOverride(null);
     setApproved(new Set());
     setDiscarded(new Set());
     setToast("");
@@ -187,6 +198,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const chips = CHIPS[state?.shop.name ?? ""] ?? CHIPS["Kuih Kak Ani"];
   const disabled = !!busy || !state;
   const failedEmpty = error && !state;
+  const aiBanner = bannerOverride ?? detectAiBanner(inbox);
 
   return (
     <div className="min-h-dvh bg-text pb-10">
@@ -330,15 +342,22 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
             )}
           </div>
 
+          {aiBanner && (
+            <div role="status" className="flex items-start gap-3 rounded-control border border-look/45 bg-look/10 p-3 text-look">
+              <Icon name="pause" className="mt-0.5 size-5" />
+              <p className="min-w-0 break-words font-semibold">{s(aiBanner === "no_credit" ? "demo.banner_no_credit" : "demo.banner_ai_paused")}</p>
+            </div>
+          )}
+
           {error && state && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-bad/45 bg-alert-soft p-3 text-bad">
-              <p><b>{s("demo.error")}.</b> {s(error)}</p>
+              <p><b>{s("demo.error")}.</b> {formatApiError(error.status, error.body, lang)}</p>
               <Button variant="secondary" onClick={() => retry.current()}>{s("action.retry")}</Button>
             </div>
           )}
 
           {failedEmpty ? (
-            <EmptyState tone="alert" icon="warn" title={s("demo.error")} why={s(error)}
+            <EmptyState tone="alert" icon="warn" title={s("demo.error")} why={formatApiError(error.status, error.body, lang)}
               actions={[<Button key="r" onClick={() => retry.current()}>{s("action.retry")}</Button>]} />
           ) : !state || !plan ? (
             <div className="grid gap-4 lg:grid-cols-2">

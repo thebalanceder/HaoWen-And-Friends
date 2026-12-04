@@ -238,8 +238,8 @@ const dict = {
   "demo.setting_up": { ms: "Menyediakan demo peribadi anda…", en: "Setting up your private demo…" },
   "demo.error": { ms: "Demo tersangkut", en: "The demo got stuck" },
   "demo.error_hint": { ms: "Semak internet, kemudian cuba lagi.", en: "Check your internet, then try again." },
-  "demo.error_input": { ms: "Taip mesej dulu (had 1000 aksara).", en: "Type a message first (up to 1000 characters)." },
-  "demo.error_expired": { ms: "Salinan demo ini sudah tamat. Tekan Main semula.", en: "This demo copy has expired. Tap Replay." },
+  "demo.banner_no_credit": { ms: "Kredit AI sudah habis. Mesej anda masih disimpan — cuba lagi nanti.", en: "AI credit used up. Your messages are still saved — try again later." },
+  "demo.banner_ai_paused": { ms: "AI berhenti sekejap. Mesej anda disimpan — cuba lagi sebentar lagi.", en: "AI is temporarily paused. Messages are saved — try again in a moment." },
 
   // /kit page (U0 design kit)
   "kit.title": { ms: "Kit UI", en: "UI kit" },
