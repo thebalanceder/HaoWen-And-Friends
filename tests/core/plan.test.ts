@@ -21,7 +21,7 @@ let tomorrow: string; // seed pickups are tomorrow, Malaysia time
 async function load(shopId: string): Promise<PlanData> {
   const q = async (sql: string) => (await db.query<any>(sql, [shopId])).rows;
   const [shop] = await q(`select business_type, lead_time_days from shops where id = $1`);
-  const orders = await q(`select id, status, pickup_at from orders where shop_id = $1 and status <> 'cancelled'`);
+  const orders = await q(`select id, status, pay_status, pickup_at from orders where shop_id = $1 and status <> 'cancelled'`);
   const lines = await q(`select l.* from order_lines l join orders o on o.id = l.order_id where o.shop_id = $1`);
   return {
     shop,
@@ -103,5 +103,23 @@ describe("dayPlan — no pickup", () => {
     const plan = buildPlan(data, tomorrow);
     expect(plan.no_pickup_order_ids).toEqual([o.id]);
     expect(plan.revenue).toBeLessThan(expected.kuih_kak_ani.revenue);
+  });
+});
+
+describe("dayPlan — Tonight figures (#146)", () => {
+  const e = expected.kuih_kak_ani;
+  const plus = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+  it("order_count skips the cancelled order; unpaid_count counts unpaid and check", async () => {
+    const plan = PlanResult.parse(buildPlan(await load(e.shop_id), tomorrow));
+    expect([plan.order_count, plan.unpaid_count]).toEqual([3, 2]); // paid, unpaid, check (+1 cancelled)
+  });
+
+  it("previous_profit is the same window a week earlier, null when it had no orders", async () => {
+    const data = await load(e.shop_id);
+    const next = PlanResult.parse(buildPlan(data, plus(tomorrow, 7)));
+    expect(next.previous_profit).toBe(e.profit);
+    expect(next.order_count).toBe(0);
+    expect(buildPlan(data, "2000-01-01").previous_profit).toBeNull();
   });
 });

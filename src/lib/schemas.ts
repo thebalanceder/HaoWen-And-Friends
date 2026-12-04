@@ -135,5 +135,8 @@ export const PlanResult = z.object({
   revenue: money,
   cost: money,
   profit: z.number(),
+  previous_profit: z.number().nullable(), // same window one week earlier; null = no orders then
+  order_count: z.number().int().nonnegative(),
+  unpaid_count: z.number().int().nonnegative(), // pay_status unpaid or check
 });
 export type PlanResult = z.infer<typeof PlanResult>;

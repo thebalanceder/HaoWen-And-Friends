@@ -302,6 +302,7 @@ const dict = {
   "u3.profit_today": { ms: "Untung hari ini", en: "Profit today" },
   "u3.profit_tomorrow": { ms: "Untung esok", en: "Profit tomorrow" },
   "u3.vs_none": { ms: "Perbandingan minggu lepas akan datang", en: "Last-week comparison coming soon" },
+  "u3.vs_last_week": { ms: "berbanding minggu lepas", en: "vs last week" },
   "u3.of_revenue": { ms: "daripada jualan", en: "of revenue" },
   "u3.revenue_share": { ms: "jualan", en: "of revenue" },
   "u3.no_data": { ms: "Belum ada data", en: "No data yet" },
