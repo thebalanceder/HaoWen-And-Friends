@@ -2,9 +2,11 @@
 // P12 Setup by chatting (F17): BM/EN first-run chat + price-list photo + live draft card. Nothing saved until Save.
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { Button } from "@/components/Button";
+import { Button, buttonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Field } from "@/components/Field";
 import { Icon } from "@/components/Icon";
+import { PageHeader } from "@/components/PageHeader";
 import { formatApiError, type ApiErrorBody } from "@/lib/demo";
 import {
   emptyDraft,
@@ -20,11 +22,18 @@ type Lang = "ms" | "en";
 const COPY = {
   ms: {
     title: "Sediakan kedai",
+    examplesLabel: "Contoh:",
+    examples: ["Kuih Kak Ani, buat ikut tempahan", "Karipap RM1, kotak 10", "Boleh kak, nanti saya hantar ya"],
+    progressName: "Nama",
+    progressItems: "Item",
+    progressTone: "Gaya",
+    itemName: "Nama item",
+    itemPrice: "Harga (RM)",
+    itemUnit: "Unit",
     subtitle: "Berbual sekejap — siap dalam 2 minit. Tiada apa disimpan sehingga anda tekan Simpan.",
     greeting:
       "Hai! Jom sediakan kedai anda. Apa nama kedai anda, dan anda buat ikut tempahan atau jual stok sedia ada? Anda juga boleh muat naik gambar senarai harga.",
-    initialChips: ["Buat ikut tempahan", "Jual stok sedia ada"],
-    placeholder: "Taip nama kedai, menu, harga, atau 3 contoh balasan anda…",
+    placeholder: "Taip mesej…",
     photoLabel: "Gambar menu / senarai harga",
     send: "Hantar",
     sending: "Membaca…",
@@ -65,11 +74,18 @@ const COPY = {
   },
   en: {
     title: "Set up your shop",
+    examplesLabel: "Try:",
+    examples: ["Kuih Kak Ani, made to order", "Karipap RM1, box of 10", "Sure kak, will send it later"],
+    progressName: "Name",
+    progressItems: "Items",
+    progressTone: "Tone",
+    itemName: "Item name",
+    itemPrice: "Price (RM)",
+    itemUnit: "Unit",
     subtitle: "Quick chat — ready in ~2 minutes. Nothing is saved until you tap Save.",
     greeting:
       "Hi! Let's set up your shop. What's your shop name, and do you make to order or sell from stock? You can also upload a photo of your price list.",
-    initialChips: ["Made to order", "Sell from stock"],
-    placeholder: "Type shop name, items & prices, or 3 past replies…",
+    placeholder: "Type a message…",
     photoLabel: "Snap menu / price list",
     send: "Send",
     sending: "Reading…",
@@ -127,7 +143,7 @@ export default function SetupPage() {
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([
     { role: "assistant", text: COPY.ms.greeting },
   ]);
-  const [quickReplies, setQuickReplies] = useState<string[]>([...COPY.ms.initialChips]);
+  const [quickReplies, setQuickReplies] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,7 +160,6 @@ export default function SetupPage() {
     setDraft((d) => ({ ...d, language: next }));
     if (transcript.length === 1 && transcript[0].role === "assistant") {
       setTranscript([{ role: "assistant", text: COPY[next].greeting }]);
-      setQuickReplies([...COPY[next].initialChips]);
     }
   };
 
@@ -268,39 +283,37 @@ export default function SetupPage() {
     <Card className="h-fit">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold">{c.cardTitle}</h2>
-          <p className="text-xs text-muted">{c.notSaved}</p>
+          <h2 className="text-xl font-semibold">{c.cardTitle}</h2>
+          <p className="text-sm text-muted">{c.notSaved}</p>
         </div>
-        <span className="rounded-full border border-hairline bg-raised px-2.5 py-0.5 text-xs text-muted">
+        <span className="shrink-0 rounded-full bg-sunken px-2.5 py-0.5 text-sm tabular-nums text-muted">
           {draft.items.length} item
         </span>
       </div>
 
       <div className="grid gap-3 border-t border-hairline pt-3 text-sm">
-        <label className="grid gap-1">
-          <span className="text-xs text-muted">{c.shopName}</span>
-          <input
-            value={draft.name}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-            placeholder={lang === "ms" ? "cth. Kuih Kak Ani" : "e.g. Kuih Kak Ani"}
-            className="min-h-11 rounded-control border border-hairline bg-canvas px-3 py-2 text-text"
-          />
-        </label>
+        <Field
+          label={c.shopName}
+          value={draft.name}
+          onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+          placeholder={lang === "ms" ? "cth. Kuih Kak Ani" : "e.g. Kuih Kak Ani"}
+        />
 
         <div className="grid gap-1">
-          <span className="text-xs text-muted">{c.businessType}</span>
-          <div className="grid grid-cols-2 gap-2">
+          <span className="text-sm font-semibold">{c.businessType}</span>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label={c.businessType}>
             {(["made_to_order", "sell_from_stock"] as const).map((bt) => {
               const active = draft.business_type === bt;
               return (
                 <button
                   key={bt}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setDraft((d) => ({ ...d, business_type: bt }))}
-                  className={`min-h-11 rounded-control border px-3 py-2 text-left text-xs font-medium transition ${
+                  className={`min-h-11 cursor-pointer rounded-control border px-3 py-2 text-left text-sm font-semibold transition-colors duration-[120ms] ${
                     active
-                      ? "border-text bg-raised text-text"
-                      : "border-hairline bg-canvas text-muted hover:text-text"
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-hairline-2 bg-surface text-muted hover:text-text"
                   }`}
                 >
                   {bt === "made_to_order" ? c.madeToOrder : c.sellFromStock}
@@ -312,7 +325,7 @@ export default function SetupPage() {
 
         <div className="grid gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-muted">{c.items}</span>
+            <span className="text-sm font-semibold">{c.items}</span>
             <button
               type="button"
               onClick={() => {
@@ -335,67 +348,61 @@ export default function SetupPage() {
                 }));
                 setEditingIdx(draft.items.length);
               }}
-              className="text-xs font-medium text-change underline-offset-2 hover:underline"
+              className="min-h-11 cursor-pointer px-2 text-sm font-semibold text-primary hover:underline"
             >
               + {lang === "ms" ? "Tambah" : "Add"}
             </button>
           </div>
 
           {draft.items.length === 0 ? (
-            <p className="rounded-control border border-dashed border-hairline p-3 text-xs text-muted">{c.noItems}</p>
+            <p className="text-sm text-pretty text-muted">{c.noItems}</p>
           ) : (
-            <ul className="grid gap-2">
+            <ul className="divide-y divide-hairline border-y border-hairline">
               {draft.items.map((item, idx) => {
                 const isEditing = editingIdx === idx;
                 const isOk = Boolean(confirmedItems[item.name]);
                 return (
                   <li
                     key={`${item.name}-${idx}`}
-                    className="rounded-control border border-hairline bg-canvas p-2.5"
+                    className="py-3"
                   >
                     {isEditing ? (
                       <div className="grid gap-2">
-                        <input
-                          aria-label="Item name"
+                        <Field
+                          label={c.itemName}
                           value={item.name}
                           onChange={(e) => updateItem(idx, { name: e.target.value })}
-                          className="rounded-control border border-hairline bg-surface px-2.5 py-1.5 text-sm"
                         />
                         <div className="grid grid-cols-2 gap-2">
-                          <input
-                            aria-label="Item price"
+                          <Field
+                            label={c.itemPrice}
                             type="number"
+                            inputMode="decimal"
                             min={0}
                             step="0.5"
                             value={item.price}
                             onChange={(e) => updateItem(idx, { price: Math.max(0, Number(e.target.value) || 0) })}
-                            className="rounded-control border border-hairline bg-surface px-2.5 py-1.5 text-sm"
-                            placeholder="RM"
+                            className="tabular-nums"
                           />
-                          <input
-                            aria-label="Item unit"
+                          <Field
+                            label={c.itemUnit}
                             value={item.unit}
                             onChange={(e) => updateItem(idx, { unit: e.target.value || "unit" })}
-                            className="rounded-control border border-hairline bg-surface px-2.5 py-1.5 text-sm"
                             placeholder="kotak / pcs"
                           />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setEditingIdx(null)}
-                          className="justify-self-end rounded-control bg-raised px-3 py-1 text-xs font-medium text-text"
-                        >
+                        <Button variant="secondary" className="justify-self-end" onClick={() => setEditingIdx(null)}>
                           {c.doneEdit}
-                        </button>
+                        </Button>
                       </div>
                     ) : (
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="flex items-center gap-1 truncate font-medium">
-                            {isOk ? <Icon name="check" className="size-3.5 shrink-0 text-ok" /> : null}
+                            {isOk ? <Icon name="check" className="size-4 shrink-0 text-ok" /> : null}
                             <span className="truncate">{item.name}</span>
                           </p>
-                          <p className="text-xs text-muted">
+                          <p className="text-sm tabular-nums text-muted">
                             RM{item.price.toFixed(2)} / {item.unit}
                             {item.aliases.length ? ` · ${item.aliases.join(", ")}` : ""}
                           </p>
@@ -407,8 +414,9 @@ export default function SetupPage() {
                             onClick={() =>
                               setConfirmedItems((m) => ({ ...m, [item.name]: !m[item.name] }))
                             }
-                            className={`flex size-10 cursor-pointer items-center justify-center rounded-control border border-hairline text-xs ${
-                              isOk ? "bg-ok/20 text-ok" : "bg-surface text-muted hover:text-text"
+                            aria-pressed={isOk}
+                            className={`flex size-11 cursor-pointer items-center justify-center rounded-control border border-hairline ${
+                              isOk ? "bg-primary-soft text-ok" : "bg-surface text-muted hover:text-text"
                             }`}
                           >
                             <Icon name="check" className="size-4" />
@@ -417,17 +425,15 @@ export default function SetupPage() {
                             type="button"
                             aria-label={c.editItem}
                             onClick={() => setEditingIdx(idx)}
-                            className="flex size-10 cursor-pointer items-center justify-center rounded-control border border-hairline bg-surface text-xs text-muted hover:text-text"
+                            className="flex size-11 cursor-pointer items-center justify-center rounded-control border border-hairline bg-surface text-muted hover:text-text"
                           >
-                            <svg className="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" />
-                            </svg>
+                            <Icon name="pen" className="size-4" />
                           </button>
                           <button
                             type="button"
                             aria-label={c.removeItem}
                             onClick={() => removeItem(idx)}
-                            className="flex size-10 cursor-pointer items-center justify-center rounded-control border border-hairline bg-surface text-xs text-bad hover:bg-bad/15"
+                            className="flex size-11 cursor-pointer items-center justify-center rounded-control border border-hairline bg-surface text-bad hover:bg-alert-soft"
                           >
                             <Icon name="x" className="size-4" />
                           </button>
@@ -443,21 +449,21 @@ export default function SetupPage() {
 
         {draft.ingredients.length > 0 && (
           <div className="grid gap-1">
-            <span className="text-xs text-muted">{c.ingredients}</span>
-            <p className="text-xs text-text-2">
+            <span className="text-sm font-semibold">{c.ingredients}</span>
+            <p className="text-sm text-text-2">
               {draft.ingredients.map((g) => `${g.name} (RM${g.cost_per_buy_unit}/${g.buy_unit})`).join(", ")}
             </p>
           </div>
         )}
 
         <div className="grid gap-1">
-          <span className="text-xs text-muted">{c.tone}</span>
+          <span className="text-sm font-semibold">{c.tone}</span>
           {draft.tone_examples.length === 0 ? (
-            <p className="text-xs text-muted">{c.noTone}</p>
+            <p className="text-sm text-muted">{c.noTone}</p>
           ) : (
             <ul className="grid gap-1">
               {draft.tone_examples.map((ex, i) => (
-                <li key={i} className="rounded-control bg-raised px-2.5 py-1.5 text-xs text-text-2">
+                <li key={i} className="rounded-control bg-raised px-3 py-2 text-sm text-text-2">
                   “{ex}”
                 </li>
               ))}
@@ -465,28 +471,28 @@ export default function SetupPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-between text-xs text-muted">
+        <div className="flex items-center justify-between text-sm text-muted">
           <span>{c.leadTime}</span>
-          <span>{draft.lead_time_days}</span>
+          <span className="tabular-nums">{draft.lead_time_days}</span>
         </div>
       </div>
 
       {savedShopId ? (
-        <div className="grid gap-2 rounded-control border border-ok/40 bg-ok/10 p-3 text-sm">
+        <div className="grid gap-2 rounded-control border border-ok/40 bg-primary-soft p-3">
           <p className="flex items-center gap-1.5 font-semibold text-ok">
-            <Icon name="check" className="size-4 shrink-0" />
+            <Icon name="check" className="size-4" />
             {c.savedTitle}
           </p>
           <div className="flex flex-wrap gap-2">
             <Link
               href={`/shop?shop=${savedShopId}`}
-              className="inline-flex min-h-11 items-center rounded-control bg-text px-4 text-sm font-semibold text-canvas"
+              className={buttonClass("primary")}
             >
               {c.openSettings}
             </Link>
             <Link
               href="/demo"
-              className="inline-flex min-h-11 items-center rounded-control border border-hairline bg-surface px-4 text-sm font-semibold text-text"
+              className={buttonClass("secondary")}
             >
               {c.openDemo}
             </Link>
@@ -498,55 +504,69 @@ export default function SetupPage() {
             {c.save}
           </Button>
           {missingFields.length > 0 && (
-            <p className="text-center text-xs text-muted">
+            <p className="text-center text-sm text-muted">
               {c.missingPrefix} {missingFields.join(", ")}.
             </p>
           )}
-          <p className="text-center text-xs text-muted">{c.editLater}</p>
+          <p className="text-center text-sm text-muted">{c.editLater}</p>
         </div>
       )}
     </Card>
   );
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-4 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Link href="/" className="text-xs text-muted hover:text-text">
-              ← {c.backHome}
-            </Link>
-          </div>
-          <h1 className="text-xl font-semibold">{c.title}</h1>
-          <p className="text-sm text-muted">{c.subtitle}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-control border border-hairline bg-surface p-0.5" role="group" aria-label="Language">
+    <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6 lg:px-8">
+      <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-semibold text-muted hover:text-text">
+        <Icon name="arrow" className="size-4 rotate-180" />
+        {c.backHome}
+      </Link>
+      <PageHeader
+        title={c.title}
+        subtitle={c.subtitle}
+        actions={
+          <div role="group" aria-label="Bahasa / Language" className="inline-flex rounded-full border border-hairline p-0.5">
             {(["ms", "en"] as const).map((l) => (
               <button
                 key={l}
                 type="button"
+                aria-pressed={lang === l}
                 onClick={() => switchLang(l)}
-                className={`min-h-9 rounded-[8px] px-3 text-xs font-semibold ${
-                  lang === l ? "bg-text text-canvas" : "text-muted hover:text-text"
+                className={`min-h-11 min-w-12 cursor-pointer rounded-full px-3 text-sm font-semibold transition-colors duration-[120ms] ${
+                  lang === l ? "bg-raised text-text" : "text-muted hover:text-text"
                 }`}
               >
                 {l === "ms" ? "BM" : "EN"}
               </button>
             ))}
           </div>
-          <Button
-            variant="secondary"
-            className="md:hidden"
-            onClick={() => setMobileCardOpen((v) => !v)}
-          >
-            {mobileCardOpen ? c.hideCard : `${c.showCard} (${draft.items.length})`}
-          </Button>
-        </div>
-      </header>
+        }
+      />
+
+      {/* Phone: what the shop card has so far; tap to open it */}
+      <button
+        type="button"
+        aria-expanded={mobileCardOpen}
+        onClick={() => setMobileCardOpen((v) => !v)}
+        className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-control border border-hairline bg-surface px-4 py-2 text-left text-sm md:hidden"
+      >
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 tabular-nums">
+          <span className={draft.name.trim() ? "font-semibold text-ok" : "text-muted"}>
+            {c.progressName} {draft.name.trim() ? <Icon name="check" className="inline size-4 align-[-3px]" /> : "–"}
+          </span>
+          <span aria-hidden="true" className="text-muted">·</span>
+          <span className={draft.items.length ? "font-semibold text-ok" : "text-muted"}>
+            {c.progressItems} {draft.items.length}
+          </span>
+          <span aria-hidden="true" className="text-muted">·</span>
+          <span className={draft.tone_examples.length >= 3 ? "font-semibold text-ok" : "text-muted"}>
+            {c.progressTone} {Math.min(draft.tone_examples.length, 3)}/3
+          </span>
+        </span>
+        <span className="shrink-0 font-semibold text-primary">{mobileCardOpen ? c.hideCard : c.showCard}</span>
+      </button>
 
       {error && (
-        <div role="alert" className="flex items-start gap-2.5 rounded-control border border-bad/45 bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
+        <div role="alert" className="flex items-start gap-2.5 rounded-control border border-alert/40 bg-alert-soft px-3.5 py-2.5 text-sm text-bad">
           <Icon name="warn" className="mt-0.5 size-4 shrink-0" />
           <p className="min-w-0 break-words">{error}</p>
         </div>
@@ -554,28 +574,44 @@ export default function SetupPage() {
 
       {mobileCardOpen && <div className="md:hidden">{draftCard}</div>}
 
-      <div className="grid flex-1 gap-4 md:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid flex-1 gap-4 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Chat column */}
-        <section className="flex min-h-[60dvh] flex-col rounded-card border border-hairline bg-surface">
+        <section className="flex min-h-[60dvh] min-w-0 flex-col rounded-card border border-hairline bg-surface">
           <ol className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
             {transcript.map((m, i) => (
               <li
                 key={i}
-                className={`max-w-[88%] rounded-card px-4 py-3 text-sm ${
+                className={`max-w-[88%] rounded-card px-4 py-3 ${
                   m.role === "user"
-                    ? "self-end rounded-br-sm border border-hairline bg-raised text-text"
-                    : "self-start rounded-bl-sm bg-canvas text-text"
+                    ? "self-end rounded-br-sm bg-primary-soft text-text"
+                    : "self-start rounded-bl-sm bg-raised text-text"
                 }`}
               >
                 <p className="whitespace-pre-wrap">{m.text}</p>
               </li>
             ))}
             {busy && (
-              <li className="self-start rounded-card bg-canvas px-4 py-3 text-sm text-muted">
+              <li className="self-start rounded-card bg-raised px-4 py-3 text-muted">
                 {c.sending}
               </li>
             )}
           </ol>
+
+          {transcript.length === 1 && !busy && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-3">
+              <span className="text-sm text-muted">{c.examplesLabel}</span>
+              {c.examples.map((ex) => (
+                <button
+                  key={ex}
+                  type="button"
+                  onClick={() => setInput(ex)}
+                  className="min-h-11 cursor-pointer rounded-full border border-hairline-2 bg-canvas px-3.5 text-sm font-medium text-text hover:bg-raised"
+                >
+                  {ex}
+                </button>
+              ))}
+            </div>
+          )}
 
           {quickReplies.length > 0 && !busy && (
             <div className="flex flex-wrap gap-2 border-t border-hairline px-4 py-2.5">
@@ -584,7 +620,7 @@ export default function SetupPage() {
                   key={qr}
                   type="button"
                   onClick={() => sendMessage(qr)}
-                  className="min-h-10 rounded-full border border-hairline bg-canvas px-3.5 py-1.5 text-xs font-medium text-text hover:bg-raised"
+                  className="min-h-11 cursor-pointer rounded-full border border-hairline-2 bg-canvas px-3.5 text-sm font-medium text-text hover:bg-raised"
                 >
                   {qr}
                 </button>
@@ -593,7 +629,7 @@ export default function SetupPage() {
           )}
 
           {pendingImage && (
-            <div className="flex items-center justify-between gap-2 border-t border-hairline bg-raised px-4 py-2 text-xs">
+            <div className="flex items-center justify-between gap-2 border-t border-hairline bg-raised px-4 py-2 text-sm">
               <div className="flex items-center gap-2 min-w-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={pendingImage.dataUrl} alt="" className="size-10 rounded object-cover" />
@@ -603,7 +639,7 @@ export default function SetupPage() {
                 type="button"
                 aria-label={c.removeItem}
                 onClick={() => setPendingImage(null)}
-                className="flex size-9 cursor-pointer items-center justify-center rounded-control text-bad hover:bg-bad/15"
+                className="flex size-11 cursor-pointer items-center justify-center text-bad"
               >
                 <Icon name="x" className="size-4" />
               </button>
@@ -634,12 +670,9 @@ export default function SetupPage() {
               aria-label={c.photoLabel}
               title={c.photoLabel}
               disabled={busy}
-              className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-control border border-hairline bg-canvas text-text hover:bg-raised disabled:opacity-45"
+              className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-control border border-hairline-2 bg-canvas text-text-2 hover:bg-raised disabled:opacity-45"
             >
-              <svg className="size-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 7a2 2 0 0 1 2-2h1.5l1.2-1.5h4.6L13.5 5H15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-                <circle cx="10" cy="10.5" r="2.5" />
-              </svg>
+              <Icon name="camera" />
             </button>
             <label className="sr-only" htmlFor="setup-chat-input">
               {c.placeholder}
@@ -650,7 +683,7 @@ export default function SetupPage() {
               onChange={(e) => setInput(e.target.value)}
               disabled={busy}
               placeholder={c.placeholder}
-              className="min-h-11 min-w-0 flex-1 rounded-control border border-muted bg-canvas px-3 py-2 text-base text-text placeholder:text-muted sm:text-sm"
+              className="min-h-11 min-w-0 flex-1 rounded-control border border-hairline-2 bg-canvas px-3 py-2 text-base text-text placeholder:text-muted"
             />
             <Button type="submit" disabled={busy || (!input.trim() && !pendingImage)}>
               {c.send}
