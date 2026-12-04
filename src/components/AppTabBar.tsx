@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useOptimistic, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { setShopStatusAction } from "@/app/(app)/actions";
 import { signOut } from "@/app/login/actions";
+import type { ShopStatus } from "@/lib/schemas";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { buttonClass } from "./Button";
 import { Icon, type IconName } from "./Icon";
@@ -26,26 +28,22 @@ export function AppSideNav(props: Omit<ComponentProps<typeof SideNav>, "current"
   return <SideNav current={tabFor(usePathname())} {...props} />;
 }
 
-type Status = "open" | "full" | "closed";
-const STATUSES: { id: Status; icon: IconName; label: StringKey; dot: string }[] = [
+const STATUSES: { id: ShopStatus; icon: IconName; label: StringKey; dot: string }[] = [
   { id: "open", icon: "check", label: "shell.status.open", dot: "bg-primary text-on-primary" },
   { id: "full", icon: "clock", label: "shell.status.full", dot: "bg-look text-canvas" },
   { id: "closed", icon: "x", label: "shell.status.closed", dot: "bg-alert text-canvas" },
 ];
-// shortcut: shop status lives in this browser only (no DB field yet, see to:b1 issue); persist it once B1 adds one.
-const STATUS_KEY = "kedai.shopStatus";
-
-function useShopStatus() {
-  const [status, setStatus] = useState<Status>("open");
-  useEffect(() => {
-    const saved = localStorage.getItem(STATUS_KEY);
-    if (saved === "open" || saved === "full" || saved === "closed") setStatus(saved);
-  }, []);
-  const set = (s: Status) => {
-    setStatus(s);
-    localStorage.setItem(STATUS_KEY, s);
-  };
-  return [status, set] as const;
+/** The saved shop status (#148), shown at once on a tap and saved in the background. A failed save goes back. */
+function useShopStatus(saved: ShopStatus) {
+  const [status, show] = useOptimistic(saved);
+  const [failed, setFailed] = useState(false);
+  const [, start] = useTransition();
+  const set = (next: ShopStatus) =>
+    start(async () => {
+      show(next);
+      setFailed(!(await setShopStatusAction(next)));
+    });
+  return [status, set, failed] as const;
 }
 
 const initials = (name: string) =>
@@ -64,10 +62,11 @@ function ShopMark({ name }: { name: string }) {
  * shop status and links out. Pages get the full width beside the nav and lay out their own columns.
  */
 export function AppShell({
-  lang, shopName, badges, children,
-}: { lang: Lang; shopName: string; badges: Partial<Record<Tab, number>>; children: ReactNode }) {
+  lang, shopName, shopStatus, badges, children,
+}: { lang: Lang; shopName: string; shopStatus: ShopStatus; badges: Partial<Record<Tab, number>>; children: ReactNode }) {
   const s = (k: StringKey) => t(lang, k);
-  const [status, setStatus] = useShopStatus();
+  const [status, setStatus, failed] = useShopStatus(shopStatus);
+  const failNote = failed ? <p role="status" className="text-sm font-semibold text-bad">{s("shell.status.failed")}</p> : null;
   const current = STATUSES.find((x) => x.id === status)!;
   const next = STATUSES[(STATUSES.indexOf(current) + 1) % STATUSES.length]!;
 
@@ -93,7 +92,7 @@ export function AppShell({
             </label>
           ))}
         </div>
-        <p className="px-1 pt-1 text-sm text-muted">{s("shell.status.note")}</p>
+        {failNote ? <div className="px-1 pt-1">{failNote}</div> : null}
       </fieldset>
     </div>
   );
@@ -152,6 +151,7 @@ export function AppShell({
           {/* no room next to the shop name on a phone: there it sits with the links at the end of the page */}
           <div className="hidden min-[600px]:block">{signOutButton}</div>
         </header>
+        {failNote ? <div className="border-b border-hairline px-4 py-2 lg:hidden">{failNote}</div> : null}
         {children}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-6 lg:hidden">
           {outLinks}

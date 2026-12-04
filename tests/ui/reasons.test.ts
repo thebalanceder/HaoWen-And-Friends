@@ -21,6 +21,13 @@ describe("reasonKey", () => {
     expect(reasonKey("needs_review", "no_credit")).toBe("reason.unknown"); // a pause cause, not a review reason
   });
 
+  it("an order stopped by the shop status (#148) says so: full today, or closed", () => {
+    expect(reasonKey("needs_review", "shop_full")).toBe("reason.shop_full");
+    expect(reasonKey("needs_review", "shop_closed")).toBe("reason.shop_closed");
+    expect(t("en", "reason.shop_full")).toBe("Shop full today. No order was made.");
+    expect(t("ms", "reason.shop_closed")).toBe("Kedai tutup. Tempahan tidak dibuat.");
+  });
+
   it("the out-of-credit label says messages are still saved, in both languages", () => {
     expect(stringKeys).toContain("reason.no_credit");
     expect(t("en", "reason.no_credit")).toBe("AI credit used up. Messages are still saved.");
