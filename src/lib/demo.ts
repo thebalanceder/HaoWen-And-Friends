@@ -111,3 +111,9 @@ export function detectAiBanner(
   }
   return paused ? "ai_paused" : null;
 }
+
+/** Simulator chat rows with each waiting draft's text swapped for the app's version (DB prices, total, pickup). */
+export function withDraftText<M extends { id: string; text: string | null }>(rows: M[], drafts: { id: string; text: string }[]): M[] {
+  const text = new Map(drafts.map((d) => [d.id, d.text]));
+  return rows.map((m) => (text.has(m.id) ? { ...m, text: text.get(m.id)! } : m));
+}

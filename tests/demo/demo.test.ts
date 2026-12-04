@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectAiBanner, formatApiError, isStaleCopy, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY } from "@/lib/demo";
+import { detectAiBanner, formatApiError, isStaleCopy, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY, withDraftText } from "@/lib/demo";
 import { NormalizedMessage } from "@/lib/schemas";
 
 const now = new Date("2026-12-02T15:30:00Z"); // 23:30 in Malaysia
@@ -87,5 +87,17 @@ describe("P21 error copy & AI banner helpers", () => {
         { status: "ai_paused", ai_json: { reason: "no_credit" } },
       ]),
     ).toBe("no_credit");
+  });
+});
+
+describe("withDraftText: demo drafts show the app's draft text", () => {
+  it("swaps a waiting draft's raw text for the DB-filled one and leaves other rows alone", () => {
+    const rows = [
+      { id: "in1", direction: "in", text: "Kak nak 3 kotak kuih lapis untuk esok petang ye" },
+      { id: "d1", direction: "out", text: "Baik kak, dah catat ye" },
+    ];
+    const filled = "Baik kak, dah catat ye\n3 × Kuih lapis (kotak) = RM30.00\nJumlah RM30.00 · Ambil Sab, 6 Dis, 4:00 PTG";
+    expect(withDraftText(rows, [{ id: "d1", text: filled }])).toEqual([rows[0], { ...rows[1], text: filled }]);
+    expect(withDraftText(rows, [])).toEqual(rows);
   });
 });
