@@ -1,27 +1,84 @@
 @import "tailwindcss";
 
-/* Monolith tokens, from docs/spec/03-Design-Brief.md §1.
-   Near-black canvas, near-white text, 1px hairlines, colour only for status. */
+/* Kedai warm tokens (#128). Light cream app by default; `.theme-dark` flips any subtree
+   (profit hero, demo stage) or the whole page later. Only this file holds hex values. */
 @theme {
-  --color-canvas: #0b0b0c;   /* background */
-  --color-surface: #141416;  /* cards */
-  --color-raised: #1c1c1f;   /* selected */
-  --color-hairline: #303034; /* separators */
-  --color-text: #f4f4f5;     /* main text */
-  --color-text-2: #d4d4d8;   /* primary button hover */
-  --color-muted: #a1a1aa;    /* supporting text */
+  /* surfaces */
+  --color-canvas: #fff8f0;    /* cream page */
+  --color-surface: #fffdfa;   /* cards */
+  --color-raised: #f6ecdf;    /* selected, quoted message, skeleton */
+  --color-sunken: #eedfcc;    /* toggles, soft badges */
+  --color-hairline: #e9dccb;  /* separators */
+  --color-hairline-2: #d9c7b2; /* control borders */
 
-  /* status: always paired with an icon and a word */
-  --color-ok: #68b68b;       /* paid, sent, done */
-  --color-look: #e2b45a;     /* needs a look, unanswered, over capacity, low stock */
-  --color-bad: #ec8580;      /* mismatch, duplicate slip, complaint */
-  --color-wait: #c6a66a;     /* waiting on her tap (drafts) */
-  --color-change: #86a7d5;   /* changes, before and after */
-  --color-focus: #86a7d5;
+  /* text */
+  --color-text: #1f1a17;      /* ink */
+  --color-text-2: #3b332d;    /* secondary ink, hover */
+  --color-muted: #6b5e55;     /* supporting text */
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --radius-control: 10px;
-  --radius-card: 12px;
+  /* brand */
+  --color-primary: #1f6b4a;       /* pandan: main actions, active nav */
+  --color-primary-hover: #185a3d;
+  --color-primary-soft: #e2efe6;
+  --color-on-primary: #fffbf5;
+  --color-alert: #b4441f;         /* chili: cancel, complaint, mismatch */
+  --color-alert-soft: #fbe6dc;
+  --color-highlight: #f2b33d;     /* turmeric: on dark only, never text on cream */
+
+  /* status tones keep their meaning: always with an icon and a word */
+  --color-ok: #1a5c40;       /* paid, sent, done */
+  --color-look: #7a5311;     /* needs a look, unanswered, over capacity */
+  --color-bad: #9a3818;      /* mismatch, duplicate slip, complaint */
+  --color-wait: #75502a;     /* waiting on her tap (drafts) */
+  --color-change: #2b5a85;   /* changes, before and after */
+  --color-focus: #1f6b4a;
+
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+
+  /* one type scale: 14 / 16 / 20 / 28 / 36 / 48. xs and lg fold into it so nothing is under 14 px. */
+  --text-xs: 0.875rem;  --text-xs--line-height: 1.45;
+  --text-sm: 0.875rem;  --text-sm--line-height: 1.45;
+  --text-base: 1rem;    --text-base--line-height: 1.55;
+  --text-lg: 1.25rem;   --text-lg--line-height: 1.3;
+  --text-xl: 1.25rem;   --text-xl--line-height: 1.3;
+  --text-2xl: 1.75rem;  --text-2xl--line-height: 1.15;
+  --text-3xl: 1.75rem;  --text-3xl--line-height: 1.15;
+  --text-4xl: 2.25rem;  --text-4xl--line-height: 1.1;
+  --text-5xl: 3rem;     --text-5xl--line-height: 1;
+
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --shadow-raised: 0 1px 0 rgb(31 26 23 / 0.04), 0 8px 24px -16px rgb(31 26 23 / 0.28);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Dark set (#128 table). Same names, so every utility follows. */
+.theme-dark {
+  --color-canvas: #1f1a17;
+  --color-surface: #2c2420;
+  --color-raised: #3a302a;
+  --color-sunken: #463a33;
+  --color-hairline: #4a3e36;
+  --color-hairline-2: #5e5047;
+  --color-text: #f6efe7;
+  --color-text-2: #e4d8cc;
+  --color-muted: #b8aa9e;
+  --color-primary: #7bd3a0;
+  --color-primary-hover: #95dfb3;
+  --color-primary-soft: #26402f;
+  --color-on-primary: #1f1a17;
+  --color-alert: #f08a6b;
+  --color-alert-soft: #43261c;
+  --color-ok: #7bd3a0;
+  --color-look: #f2b33d;
+  --color-bad: #f08a6b;
+  --color-wait: #e0b98a;
+  --color-change: #9cc0e6;
+  --color-focus: #7bd3a0;
+  color-scheme: dark;
+  background: var(--color-canvas);
+  color: var(--color-text);
 }
 
 @layer base {
@@ -30,7 +87,7 @@
     overflow-x: clip; /* never sideways scroll at 375 px */
   }
   html {
-    color-scheme: dark;
+    color-scheme: light;
   }
   body {
     background: var(--color-canvas);
@@ -39,6 +96,17 @@
     font-size: 1rem; /* 16 px minimum body text */
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  ::selection {
+    background: var(--color-primary-soft);
+    color: var(--color-text);
   }
   :focus-visible {
     outline: 2px solid var(--color-focus);

@@ -2,10 +2,10 @@ import type { ComponentProps, ReactNode } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "quiet";
 
-// One primary button per screen. 44 px tap target. Colour stays for status, so primary is near-white.
+// One primary button per screen. 44 px tap target. Primary is pandan, the brand colour.
 const variants: Record<ButtonVariant, string> = {
-  primary: "bg-text text-canvas hover:bg-text-2",
-  secondary: "bg-surface text-text border-hairline hover:bg-raised",
+  primary: "bg-primary text-on-primary hover:bg-primary-hover",
+  secondary: "bg-surface text-text border-hairline-2 hover:border-text-2",
   quiet: "bg-transparent text-muted hover:bg-surface hover:text-text",
 };
 
