@@ -11,7 +11,7 @@ import { approveDraftAction, discardDraftAction, type ReplyActionResult } from "
 /** One draft card: Approve (copy + open WhatsApp to this customer), Edit, Discard. Nothing is sent without this tap.
  *  `head` is the customer and the message it answers. With focus in the card, A / E / D press the three buttons. */
 export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: {
-  id: string; text: string; phone: string | null; simulated: boolean; lang: Lang; head: ReactNode;
+  id: string; text: string; phone: string | null; simulated: boolean; lang: Lang; head?: ReactNode;
 }) {
   const s = (k: StringKey) => t(lang, k);
   const editId = useId();
