@@ -5,9 +5,14 @@ import { t, type Lang, type StringKey } from "@/lib/strings";
 import { Button } from "@/components/Button";
 import { Bubble, Card, CardHead } from "@/components/Card";
 import { Banner, BeforeAfter } from "@/components/ChangeCard";
-import { Icon } from "@/components/Icon";
+import { EmptyState } from "@/components/EmptyState";
+import { Field } from "@/components/Field";
+import { Icon, type IconName } from "@/components/Icon";
+import { PageHeader } from "@/components/PageHeader";
+import { SideNav } from "@/components/SideNav";
+import { Skeleton } from "@/components/Skeleton";
+import { StatCard } from "@/components/StatCard";
 import { LabelChip } from "@/components/LabelChip";
-import { LangToggle } from "@/components/LangToggle";
 import { LANG_COOKIE, toLang } from "@/components/lang";
 import { StatusChip } from "@/components/StatusChip";
 
@@ -20,17 +25,119 @@ export default async function KitPage() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-hairline bg-canvas">
-        <div className="mx-auto flex min-h-14 max-w-120 items-center justify-between gap-3 px-4">
-          <div className="min-w-0">
-            <h1 className="text-lg font-semibold tracking-tight">{s("kit.title")}</h1>
-            <p className="text-sm text-muted">{s("kit.sample")}</p>
-          </div>
-          <LangToggle lang={lang} label={s("word.language")} />
-        </div>
-      </header>
+      <main className="mx-auto max-w-5xl px-4 pt-8 sm:px-8">
+        <PageHeader title={s("kit.title")} subtitle={s("kit.sample")} lang={lang} actions={<Button variant="secondary"><Icon name="camera" />Slip</Button>} />
 
-      <main className="mx-auto max-w-120 px-4">
+        <Section title="Tokens" note="cream · ink · pandan · chili · turmeric (dark only)">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {SWATCHES.map(([name, cls]) => (
+              <div key={name} className="overflow-hidden rounded-control border border-hairline bg-surface">
+                <span className={`block h-12 ${cls}`} />
+                <p className="px-3 py-2 text-sm font-semibold">{name}</p>
+              </div>
+            ))}
+          </div>
+          <div className="theme-dark mt-3 flex flex-wrap items-center gap-3 rounded-card p-4">
+            <span className="font-semibold text-highlight">turmeric</span>
+            <span className="text-primary">pandan</span>
+            <span className="text-bad">chili</span>
+            <span className="text-muted">muted on ink</span>
+          </div>
+        </Section>
+
+        <Section title="Type" note="14 / 16 / 20 / 28 / 36 / 48 · Fraunces + Plus Jakarta Sans">
+          <div className="grid gap-2">
+            <p className="font-display text-5xl font-semibold tabular-nums">RM38.50</p>
+            <p className="font-display text-4xl font-semibold">Malam ini</p>
+            <p className="font-display text-3xl font-semibold">Tunggu kelulusan</p>
+            <p className="text-xl font-semibold">Kuih Kak Ros</p>
+            <p>kak nak 2 kotak seri muka sabtu ambik pagi</p>
+            <p className="text-sm text-muted">Ambil Sabtu, pagi · 9:14</p>
+          </div>
+        </Section>
+
+        <Section title="StatCard">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <StatCard hero label={s("word.profit")} value="RM38.50" comparison="+RM6.20 vs Sabtu lepas" />
+            <div className="grid grid-cols-3 gap-2 md:grid-cols-1">
+              <StatCard label={s("word.revenue")} value="RM63" />
+              <StatCard label={s("word.cost")} value="RM24.50" />
+              <StatCard label={s("summary.orders")} value="2" comparison="+1" />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Field">
+          <form className="grid gap-4 sm:grid-cols-2">
+            <Field label="Nama kedai" name="shop" defaultValue="Kuih Kak Ros" hint="Pelanggan nampak nama ini." />
+            <Field label="Harga seri muka (RM)" name="price" inputMode="decimal" defaultValue="12.0O" error="Masukkan nombor, contoh 12.00" />
+            <Field as="select" label="Hari ambil" name="day" defaultValue="sat">
+              <option value="fri">Jumaat</option>
+              <option value="sat">Sabtu</option>
+            </Field>
+            <Field as="textarea" label="Nota" name="note" placeholder="Contoh: tak pedas" />
+          </form>
+        </Section>
+
+        <Section title="EmptyState">
+          <div className="grid gap-3 md:grid-cols-2">
+            <EmptyState
+              icon="inbox"
+              title={s("state.inbox_empty")}
+              why={s("state.inbox_empty_hint")}
+              actions={[<Button key="p">{s("action.paste")}</Button>]}
+            />
+            <EmptyState
+              tone="alert"
+              icon="warn"
+              title={s("state.orders_error")}
+              why={s("state.orders_error_hint")}
+              actions={[<Button key="r" variant="secondary">{s("action.retry")}</Button>]}
+            />
+          </div>
+        </Section>
+
+        <Section title="Skeleton">
+          <div className="grid gap-3 md:grid-cols-2">
+            <Skeleton label={s("action.loading")} />
+            <Skeleton label={s("action.loading")} lines={2} />
+          </div>
+        </Section>
+
+        <Section title="SideNav" note="rail 600–1023 px · sidebar ≥1024 px · not wired into the shell yet">
+          <div className="flex gap-4 overflow-x-auto">
+            <div className="h-80 shrink-0 overflow-hidden rounded-card border border-hairline">
+              <SideNav variant="rail" current="tonight" lang={lang} badges={{ inbox: 3 }} />
+            </div>
+            <div className="h-80 shrink-0 overflow-hidden rounded-card border border-hairline">
+              <SideNav
+                variant="sidebar"
+                current="inbox"
+                lang={lang}
+                badges={{ inbox: 3, orders: 1 }}
+                header={
+                  <div className="flex items-center gap-3">
+                    <span className="theme-dark grid size-11 place-items-center rounded-control font-display text-xl font-semibold text-highlight">K</span>
+                    <div className="min-w-0">
+                      <p className="font-display text-xl font-semibold">Kuih Kak Ros</p>
+                      <p className="text-sm text-muted">Shah Alam</p>
+                    </div>
+                  </div>
+                }
+              />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Icon">
+          <div className="flex flex-wrap gap-3 text-text-2">
+            {ICONS.map((n) => (
+              <span key={n} title={n} className="grid size-11 place-items-center rounded-control border border-hairline bg-surface">
+                <Icon name={n} />
+              </span>
+            ))}
+          </div>
+        </Section>
         <Section title={s("kit.draft")} note={s("kit.draft_note")}>
           <Card className="border-wait/55">
             <CardHead
@@ -43,7 +150,7 @@ export default async function KitPage() {
               <LabelChip label="order" lang={lang} selected />
             </div>
             <Bubble draft>Baik Aina! 2 kotak seri muka, RM24.00. Ambil Sabtu pagi ya.</Bubble>
-            <p className="text-[0.8125rem] text-muted">{s("word.price_from_shop")}: RM12.00</p>
+            <p className="text-sm text-muted">{s("word.price_from_shop")}: RM12.00</p>
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
               <Button><Icon name="check" />{s("action.approve")}</Button>
               <Button variant="secondary"><Icon name="pen" />{s("action.edit")}</Button>
@@ -138,34 +245,25 @@ export default async function KitPage() {
           </div>
         </Section>
 
-        <Section title={s("kit.states")}>
-          <div className="grid gap-3">
-            <Card aria-busy="true" aria-label={s("action.loading")}>
-              {["w-3/5", "w-4/5", "w-2/5"].map((w) => (
-                <span key={w} className={`block h-3.5 animate-pulse rounded-md bg-raised ${w}`} />
-              ))}
-            </Card>
-            <Card>
-              <p className="font-semibold">{s("state.inbox_empty")}</p>
-              <p className="text-muted">{s("state.inbox_empty_hint")}</p>
-              <Button block>{s("action.paste")}</Button>
-            </Card>
-            <Card role="alert" className="border-bad/50">
-              <p className="font-semibold">{s("state.orders_error")}</p>
-              <p className="text-sm text-muted">{s("state.orders_error_hint")}</p>
-              <div><Button variant="secondary">{s("action.retry")}</Button></div>
-            </Card>
-          </div>
-        </Section>
       </main>
     </>
   );
 }
 
+const SWATCHES = [
+  ["canvas", "bg-canvas"], ["surface", "bg-surface"], ["raised", "bg-raised"], ["ink", "bg-text"],
+  ["muted", "bg-muted"], ["pandan", "bg-primary"], ["chili", "bg-alert"], ["turmeric", "bg-highlight"],
+] as const;
+
+const ICONS: IconName[] = [
+  "check", "x", "eye", "question", "warn", "hand", "swap", "arrow", "cart", "pen", "money",
+  "frown", "copy", "moon", "inbox", "list", "shop", "clock", "pause", "camera", "dots",
+];
+
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section className="border-b border-hairline pt-10 pb-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <section className="border-b border-hairline pt-10 pb-8">
+      <h2 className="text-xl font-semibold">{title}</h2>
       {note ? <p className="mb-4 text-sm text-muted">{note}</p> : <div className="mb-4" />}
       {children}
     </section>
