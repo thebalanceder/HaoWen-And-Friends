@@ -117,6 +117,10 @@ const dict = {
   "paste.empty": { ms: "Tiada mesej untuk ditampal.", en: "Nothing to paste." },
   "paste.needs_sender": { ms: "Pilih daripada siapa dulu.", en: "Pick who it's from first." },
   "paste.error": { ms: "Tak dapat simpan. Cuba lagi.", en: "Couldn't save. Try again." },
+  "csv.label": { ms: "Muat naik CSV (Google Form)", en: "Upload CSV (Google Form)" },
+  "csv.hint": { ms: "Helaian jawapan: Fail > Muat turun > CSV. Baris yang sudah diimport dilangkau.", en: "Responses sheet: File > Download > CSV. Rows already imported are skipped." },
+  "csv.skipped": { ms: "sudah ada, dilangkau.", en: "already in, skipped." },
+  "csv.empty": { ms: "Tiada baris pesanan dalam fail ini.", en: "No order rows in this file." },
 
   // inbox: messages
   "inbox.label_by_you": { ms: "Label anda", en: "Your label" },
@@ -144,6 +148,7 @@ const dict = {
   "channel.export": { ms: "Eksport chat", en: "Chat export" },
   "channel.simulator": { ms: "Simulator (demo)", en: "Simulator (demo)" },
   "channel.telegram": { ms: "Telegram", en: "Telegram" },
+  "channel.form": { ms: "Google Form", en: "Google Form" },
   "state.orders_error_hint": { ms: "Semak internet, kemudian cuba lagi.", en: "Check your internet, then try again." },
 
   // tonight (P07)

@@ -1,7 +1,8 @@
 // P06 Inbox data layer. Plain functions over a Db so tests run on PGlite; actions.ts wires in serverDb().
+import { formRowsToMessages, parseCsv } from "@/lib/formCsv";
 import { splitPaste } from "@/lib/paste";
 import { processMessage, retryMessage } from "@/lib/process";
-import type { Db } from "@/lib/orders";
+import { unseen, type Db } from "@/lib/orders";
 import { Label, NormalizedMessage, type Channel, type MessageStatus } from "@/lib/schemas";
 
 const MYT = 8 * 3600_000; // Malaysia: UTC+8, no DST
@@ -88,6 +89,15 @@ export async function ingest(db: Db, shopId: string, messages: NormalizedMessage
     }
   }));
   return { ok, failed, paused, noCredit };
+}
+
+/** Google Form CSV → messages, minus rows already imported, through `ingest`. Null: no order rows in the file. */
+export async function importCsv(db: Db, shopId: string, csv: string, now: Date, process: Process = processMessage) {
+  const rows = formRowsToMessages(parseCsv(csv), now);
+  if (rows.length === 0) return null;
+  // shortcut: a row without a readable Timestamp gets `now`, so re-importing it adds it again; Google always writes one
+  const fresh = await unseen(db, shopId, rows);
+  return { ...(await ingest(db, shopId, fresh, process)), skipped: rows.length - fresh.length };
 }
 
 export type InboxMessage = {
