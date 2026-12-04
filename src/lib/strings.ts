@@ -299,7 +299,8 @@ const dict = {
   "paste.failed": { ms: "Tak dapat baca chat ini", en: "Couldn't read this chat" },
   "paste.failed_kept": { ms: "Teks anda masih ada di bawah. Tiada apa dihantar kepada pelanggan.", en: "Your text is still below. Nothing was sent to the customer." },
   // Tonight redesign (U3)
-  "u3.profit_label": { ms: "Untung malam ini", en: "Profit tonight" },
+  "u3.profit_today": { ms: "Untung hari ini", en: "Profit today" },
+  "u3.profit_tomorrow": { ms: "Untung esok", en: "Profit tomorrow" },
   "u3.vs_none": { ms: "Perbandingan minggu lepas akan datang", en: "Last-week comparison coming soon" },
   "u3.of_revenue": { ms: "daripada jualan", en: "of revenue" },
   "u3.revenue_share": { ms: "jualan", en: "of revenue" },

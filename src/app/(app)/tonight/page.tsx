@@ -89,7 +89,7 @@ export default async function TonightPage({ searchParams }: { searchParams: Prom
             {isEmptyDay(data.plan) ? (
               <EmptyState icon="moon" title={s("u3.empty_title")} why={s("u3.empty_why")} actions={[paste("primary")]} />
             ) : (
-              <Summary plan={data.plan} lang={lang} />
+              <Summary plan={data.plan} lang={lang} isToday={isToday} />
             )}
 
             {data.approve.length > 0 ? (
@@ -130,7 +130,7 @@ function DaySwitch({ isToday, lang }: { isToday: boolean; lang: Lang }) {
             href={`/tonight?d=${k}`}
             aria-current={on ? "true" : undefined}
             scroll={false}
-            className={`flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors duration-[120ms] ${
+            className={`flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors duration-[120ms] ${
               on ? "bg-surface text-text shadow-raised" : "text-muted hover:text-text"
             }`}
           >
@@ -166,16 +166,17 @@ function Section({ title, count, aside, tone = "plain", children }: {
 }
 
 /** The profit hero (dark, pandan glow) and the three figures it is made of. */
-function Summary({ plan, lang }: { plan: PlanResult; lang: Lang }) {
+function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToday: boolean }) {
   const s = (k: StringKey) => t(lang, k);
+  const label = s(isToday ? "u3.profit_today" : "u3.profit_tomorrow");
   const costPct = plan.revenue > 0 ? Math.round((plan.cost / plan.revenue) * 100) : 0;
   const profitPct = 100 - costPct;
   const small = (v: string) => <span className="font-sans text-base font-bold sm:text-xl">{v}</span>;
   return (
     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)]">
-      <section aria-label={s("u3.profit_label")} className="theme-dark glow-pandan grid content-between gap-8 rounded-card p-6 sm:p-8">
+      <section aria-label={label} className="theme-dark glow-pandan grid content-between gap-8 rounded-card p-6 sm:p-8">
         <div className="grid gap-2">
-          <p className="text-sm font-medium text-muted">{s("u3.profit_label")}</p>
+          <p className="text-sm font-medium text-muted">{label}</p>
           <Profit value={plan.profit} />
           {/* placeholder until B1 exposes last week's figure (#146) */}
           <p className="text-sm text-muted">{s("u3.vs_none")}</p>

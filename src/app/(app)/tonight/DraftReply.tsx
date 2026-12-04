@@ -72,7 +72,7 @@ export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: 
   };
 
   return (
-    <Card tabIndex={0} onKeyDown={keys} aria-label={s("u3.keys")} className="focus-visible:outline-offset-4">
+    <Card role="group" tabIndex={0} onKeyDown={keys} aria-label={s("u3.keys")} className="focus-visible:outline-offset-4">
       {head}
       <p className="flex items-center gap-1.5 text-sm font-semibold text-wait">
         <Icon name="pen" className="size-4" />
