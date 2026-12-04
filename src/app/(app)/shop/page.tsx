@@ -470,7 +470,7 @@ export default function ShopSettingsPage() {
       </Card>
 
       {/* Sticky save bar, sitting just above the fixed tab bar */}
-      <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 -mx-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-hairline bg-surface px-4 py-3 shadow-raised">
+      <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 min-[600px]:bottom-4 -mx-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-hairline bg-surface px-4 py-3 shadow-raised">
         <div role="status" className="min-w-0 flex-1 basis-48 text-sm">
           {removed ? (
             <span className="flex flex-wrap items-center gap-x-2">
