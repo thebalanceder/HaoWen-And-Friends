@@ -69,7 +69,10 @@ export async function loadOrderCards(
 }
 
 export type QtyChange = { item: string; before: number; after: number };
-export type OrderView = OrderCard & { change: QtyChange[] | null };
+/** What the card's Undo button undoes: the order's latest cancel, collected or change that isn't undone yet (#157). */
+export type UndoKind = "order_cancelled" | "order_done" | "order_changed";
+export type UndoTarget = { id: number; kind: UndoKind };
+export type OrderView = OrderCard & { change: QtyChange[] | null; undo: UndoTarget | null };
 
 /** Per order, the `before` snapshot of its latest change that hasn't been undone. */
 async function lastChanges(q: Query, shopId: string): Promise<Map<string, Record<string, unknown>>> {
@@ -83,6 +86,18 @@ async function lastChanges(q: Query, shopId: string): Promise<Map<string, Record
     const b = jsonObject(r.before);
     return b ? [[r.entity_id, b] as const] : [];
   }));
+}
+
+/** Per order, its latest activity row the seller can undo. Undoing it makes the one before the latest, so the button
+ *  steps back one change at a time. A new order is left out: Cancel does that job. */
+async function undoTargets(q: Query, shopId: string): Promise<Map<string, UndoTarget>> {
+  const { rows } = await q.query<{ entity_id: string; id: number | string; kind: UndoKind }>(`
+    select distinct on (a.entity_id) a.entity_id, a.id, a.kind
+    from activity_log a
+    where a.shop_id = $1 and a.entity = 'orders' and a.kind in ('order_cancelled', 'order_done', 'order_changed')
+      and not exists (select 1 from activity_log u where u.undoes = a.id)
+    order by a.entity_id, a.id desc`, [shopId]);
+  return new Map(rows.map((r) => [r.entity_id, { id: Number(r.id), kind: r.kind }]));
 }
 
 /** Item quantities before → now; only items whose qty moved, A to Z. Null when nothing moved. */
@@ -103,14 +118,16 @@ function qtyChange(o: OrderCard, before: Record<string, unknown> | undefined, na
 
 /** Orders page: live orders by pickup, then recently collected or cancelled ones. Each with its last change. */
 export async function loadOrders(q: Query, shopId: string, now = new Date()): Promise<{ live: OrderView[]; closed: OrderView[] }> {
-  const [live, closed, changes, items] = await Promise.all([
+  const [live, closed, changes, undos, items] = await Promise.all([
     loadOrderCards(q, shopId, { statuses: LIVE }),
     loadOrderCards(q, shopId, { statuses: ["done", "cancelled"] }),
     lastChanges(q, shopId),
+    undoTargets(q, shopId),
     q.query<{ id: string; name: string }>(`select id, name from items where shop_id = $1`, [shopId]),
   ]);
   const names = new Map(items.rows.map((i) => [i.id, i.name]));
-  const view = (o: OrderCard): OrderView => ({ ...o, change: qtyChange(o, changes.get(o.id), names) });
+  const view = (o: OrderCard): OrderView =>
+    ({ ...o, change: qtyChange(o, changes.get(o.id), names), undo: undos.get(o.id) ?? null });
   const recent = (o: OrderCard) => !o.pickupAt || Date.parse(o.pickupAt) > now.getTime() - CLOSED_FOR_MS;
   return { live: live.map(view), closed: closed.filter(recent).map(view) };
 }

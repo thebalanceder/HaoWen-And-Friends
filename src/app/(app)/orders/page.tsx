@@ -17,6 +17,7 @@ import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
 import { byPickupDay, dayName, pickupTime, type DayGroup } from "./days";
 import { OrderButtons } from "./OrderButtons";
+import { UndoButton } from "./UndoButton";
 import { loadOrders, type OrderView } from "./orders";
 
 export const metadata: Metadata = { title: "Orders · KedaiAgent" };
@@ -189,6 +190,7 @@ function LiveOrder({ order, late, lang }: { order: OrderView; late: boolean; lan
         ) : null}
       </div>
       <OrderButtons orderId={order.id} lang={lang} />
+      {order.undo ? <UndoButton key={order.undo.id} target={order.undo} lang={lang} /> : null}
     </Card>
   );
 }
@@ -206,6 +208,7 @@ function ClosedOrder({ order, lang }: { order: OrderView; lang: Lang }) {
         <span className="min-w-0 break-words">{order.lines.map((l) => `${l.qty} × ${l.item}`).join(", ")}</span>
         <span className="tabular-nums">{rm(order.total)}</span>
       </p>
+      {order.undo ? <UndoButton key={order.undo.id} target={order.undo} lang={lang} /> : null}
     </Card>
   );
 }
