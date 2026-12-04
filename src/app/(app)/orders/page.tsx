@@ -118,12 +118,12 @@ function DayColumn({ day, lang }: { day: DayGroup; lang: Lang }) {
     <section aria-labelledby={id} className="grid gap-3">
       <h2
         id={id}
-        className="sticky top-0 z-10 -mx-4 flex items-baseline gap-2 border-b border-hairline bg-canvas/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-card lg:border lg:bg-surface lg:px-4"
+        className="sticky top-0 z-10 -mx-4 flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-hairline bg-canvas/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-card lg:border lg:bg-surface lg:px-4"
       >
-        <span className="text-xl font-semibold">{dayLabel(day, lang)}</span>
+        <span className="whitespace-nowrap text-xl font-semibold">{dayLabel(day, lang)}</span>
         <span className="rounded-full bg-sunken px-2 font-sans text-sm font-semibold tabular-nums">{day.orders.length}</span>
         {late ? (
-          <span className="font-sans text-sm font-semibold text-bad">
+          <span className="whitespace-nowrap font-sans text-sm font-semibold text-bad">
             {late} {t(lang, "orders.late").toLowerCase()}
           </span>
         ) : null}
@@ -146,7 +146,7 @@ function LiveOrder({ order, late, lang }: { order: OrderView; late: boolean; lan
     <Card className={late ? "border-bad/45" : order.change ? "border-change/40" : ""}>
       <CardHead
         title={
-          <Link href={`/inbox/${order.customerId}`} className="text-lg underline-offset-4 hover:underline">
+          <Link href={`/inbox/${order.customerId}`} className="-my-2.5 inline-flex min-h-11 items-center text-lg underline-offset-4 hover:underline">
             {order.customer}
           </Link>
         }
