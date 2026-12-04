@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiPaused, callJson } from "@/lib/ilmu";
-import { creditOut, customerNames, ingest, loadInbox, loadInboxView, needsHer, relabel, stampToIso, toNormalized, type CustomerRow } from "@/app/(app)/inbox/inbox";
+import { creditOut, customerNames, importCsv, ingest, loadInbox, loadInboxView, needsHer, relabel, stampToIso, toNormalized, type CustomerRow } from "@/app/(app)/inbox/inbox";
 import { finishMessage, saveIncoming, type Db } from "@/lib/orders";
 import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
+import { SAMPLE_FORM_CSV } from "@/lib/demo";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
 
@@ -306,5 +307,21 @@ describe("creditOut (#123 out-of-credit banner)", () => {
     await paste(AYU, "nak 1 bundle", paused("no_credit"));
     expect(await creditOut(db, KUIH)).toBe(false);
     expect(await creditOut(db, AYU)).toBe(true);
+  });
+});
+
+describe("importCsv (Google Form)", () => {
+  it("adds each row once as a form message; the same file again adds nothing", async () => {
+    const calls: string[] = [];
+    const csv = SAMPLE_FORM_CSV["Kuih Kak Ani"];
+    expect(await importCsv(db, KUIH, csv, NOW, fakeProcess(calls))).toMatchObject({ ok: 4, skipped: 0, failed: 0 });
+    expect(calls[0]).toBe("Farah:Seri muka 2 kotak, COD, ambil Esok petang");
+    expect(await importCsv(db, KUIH, csv, NOW, fakeProcess(calls))).toMatchObject({ ok: 0, skipped: 4 });
+    expect(calls).toHaveLength(4);
+    const { rows } = await db.query(`select count(*)::int as n from messages where shop_id = $1 and channel = 'form'`, [KUIH]);
+    expect(rows[0].n).toBe(4);
+  });
+  it("returns null for a file with no order rows", async () => {
+    expect(await importCsv(db, KUIH, "Timestamp,Name\n", NOW, fakeProcess())).toBeNull();
   });
 });
