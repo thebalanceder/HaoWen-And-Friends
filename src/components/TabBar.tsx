@@ -4,7 +4,7 @@ import { Icon, type IconName } from "./Icon";
 
 export type Tab = "tonight" | "inbox" | "orders" | "shop";
 
-const tabs: { id: Tab; href: string; icon: IconName; label: StringKey }[] = [
+export const tabs: { id: Tab; href: string; icon: IconName; label: StringKey }[] = [
   { id: "tonight", href: "/tonight", icon: "moon", label: "tab.tonight" },
   { id: "inbox", href: "/inbox", icon: "inbox", label: "tab.inbox" },
   { id: "orders", href: "/orders", icon: "list", label: "tab.orders" },
@@ -29,7 +29,7 @@ export function TabBar({ current, lang, badges = {} }: Props) {
               <Link
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative grid min-h-15 justify-items-center gap-0.5 py-2 text-[0.8125rem] font-semibold transition-colors duration-[120ms] ${
+                className={`relative grid min-h-15 justify-items-center gap-0.5 py-2 text-sm font-semibold transition-colors duration-[120ms] ${
                   active
                     ? "text-text before:absolute before:inset-x-[28%] before:-top-px before:h-0.5 before:rounded-full before:bg-text"
                     : "text-muted hover:text-text"
