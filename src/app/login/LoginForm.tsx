@@ -1,72 +1,95 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/Button";
+import { Field } from "@/components/Field";
 import { t, type Lang, type StringKey } from "@/lib/strings";
-import { sendLink, type LinkResult } from "./actions";
+import { createAccount, signIn, type LoginResult } from "./actions";
+import { MIN_PASSWORD } from "./session";
 
-const field =
-  // field edges use muted, not hairline: form controls need 3:1 against the card (WCAG 1.4.11)
-  "w-full min-h-11 rounded-control border border-muted bg-canvas px-3 text-text placeholder:text-muted " +
-  "transition-[border-color] duration-[120ms] hover:border-text focus-visible:border-focus";
+type Mode = "sign_in" | "create";
 
-/** Email box → "Check your email". The link opens on the same phone (the sign-in code is kept in this browser). */
+/** Email + password. Sign in, or create an account. Success redirects on the server (Tonight, or Setup with no shop). */
 export function LoginForm({ lang }: { lang: Lang }) {
   const s = (k: StringKey) => t(lang, k);
-  const ids = { email: useId(), hint: useId() };
   const [email, setEmail] = useState("");
-  const [result, setResult] = useState<LinkResult | null>(null);
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [mode, setMode] = useState<Mode>("sign_in");
+  const [result, setResult] = useState<LoginResult | null>(null);
   const [pending, start] = useTransition();
 
-  if (result?.ok) {
-    return (
-      <div role="status" className="grid gap-3">
-        <p className="font-semibold">{s("login.sent")}</p>
-        <p className="text-muted">
-          {s("login.sent_to")} <span className="font-semibold break-all text-text">{result.email}</span>.{" "}
-          {s("login.same_phone")}
-        </p>
-        <div>
-          <Button variant="secondary" onClick={() => setResult(null)}>{s("login.other_email")}</Button>
-        </div>
-      </div>
-    );
-  }
+  const error = result?.error;
+  const submit = (m: Mode) => {
+    if (pending) return;
+    setMode(m);
+    start(async () => setResult(await (m === "create" ? createAccount : signIn)(email, password)));
+  };
+  const ready = email.trim() !== "" && password !== "";
 
   return (
     <form
-      className="grid gap-3"
+      className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!pending) start(async () => setResult(await sendLink(email)));
+        submit("sign_in");
       }}
     >
-      <div className="grid gap-1">
-        <label htmlFor={ids.email} className="font-semibold">{s("login.email")}</label>
-        <input
-          id={ids.email}
-          type="email"
-          inputMode="email"
-          autoComplete="email"
+      <Field
+        label={s("login.email")}
+        type="email"
+        inputMode="email"
+        autoComplete="email"
+        autoCapitalize="none"
+        spellCheck={false}
+        required
+        placeholder="ani@gmail.com"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        error={error === "bad_email" ? s("login.bad_email") : undefined}
+      />
+      <div className="grid gap-1.5">
+        <Field
+          label={s("login.password")}
+          type={show ? "text" : "password"}
+          autoComplete={mode === "create" ? "new-password" : "current-password"}
           autoCapitalize="none"
           spellCheck={false}
           required
-          placeholder="ani@gmail.com"
-          aria-describedby={result && !result.ok ? ids.hint : undefined}
-          aria-invalid={result && !result.ok && result.error === "bad_email" ? true : undefined}
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className={field}
+          minLength={MIN_PASSWORD}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          hint={s("login.password_hint")}
+          error={error === "short_password" ? s("login.short_password") : undefined}
         />
+        <div>
+          <Button variant="quiet" type="button" aria-pressed={show} onClick={() => setShow(!show)} className="px-2 text-sm">
+            {s(show ? "login.hide" : "login.show")}
+          </Button>
+        </div>
       </div>
-      <Button type="submit" block loading={pending} loadingText={s("login.sending")} disabled={!email.trim()}>
-        {s("login.send")}
-      </Button>
-      {result && !result.ok ? (
-        <p id={ids.hint} role="alert" className="text-sm text-bad">
-          {s(result.error === "bad_email" ? "login.bad_email" : "login.send_failed")}
+      {error && error !== "bad_email" && error !== "short_password" ? (
+        <p role="alert" className="rounded-control border border-alert bg-alert-soft px-3.5 py-2.5 text-sm text-bad">
+          {s(`login.${error}`)}
         </p>
       ) : null}
+      <div className="grid gap-2">
+        <Button type="submit" block disabled={!ready || pending} loading={pending && mode === "sign_in"} loadingText={s("login.signing_in")}>
+          {s("login.sign_in")}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          block
+          disabled={!ready || pending}
+          loading={pending && mode === "create"}
+          loadingText={s("login.creating")}
+          onClick={() => submit("create")}
+        >
+          {s("login.create")}
+        </Button>
+      </div>
+      <p className="text-sm text-muted">{s("login.forgot")}</p>
     </form>
   );
 }
