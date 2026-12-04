@@ -10,7 +10,8 @@ import { LangToggle } from "@/components/LangToggle";
 import { Skeleton } from "@/components/Skeleton";
 import { StatCard } from "@/components/StatCard";
 import { StatusChip } from "@/components/StatusChip";
-import { detectAiBanner, formatApiError, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
+import { detectAiBanner, formatApiError, SAMPLE_FORM_CSV, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
+import { parseCsv } from "@/lib/formCsv";
 import type { Label, PlanResult } from "@/lib/schemas";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import "./demo.css";
@@ -27,6 +28,13 @@ const CHIPS: Record<string, string[]> = {
   "Kuih Kak Ani": ["Nak 2 kotak seri muka, ambil esok petang", "Karipap 5 bungkus untuk esok pagi", "Kuih lapis ada lagi esok?"],
   "Bundle Ayu": ["Nak tudung sarung hitam 1, ambil esok", "Kemeja putih L ada lagi?", "Seluar slack kelabu 1, esok COD"],
 };
+type Mode = "whatsapp" | "telegram" | "csv";
+const MODES: { mode: Mode; icon: "copy" | "arrow" | "list"; tone: string }[] = [
+  { mode: "whatsapp", icon: "copy", tone: "bg-[#075e54]" },
+  { mode: "telegram", icon: "arrow", tone: "bg-[#229ed9]" },
+  { mode: "csv", icon: "list", tone: "bg-[#673ab7]" },
+];
+type TgLine = { id: string; me: boolean; text: string | null; at: string };
 const LABELS = new Set<string>(["order", "change", "cancel", "payment", "question", "complaint", "other"]);
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -89,11 +97,16 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const [shopId, setShopId] = useState<string>();
   const [shops, setShops] = useState<Shop[]>([]);
   const [state, setState] = useState<State>();
-  const [busy, setBusy] = useState<"start" | "load" | "send" | "paste" | "reset" | "">("start");
+  const [busy, setBusy] = useState<"start" | "load" | "send" | "paste" | "csv" | "reset" | "">("start");
   const [error, setError] = useState<Failure>();
   const [bannerOverride, setBannerOverride] = useState<AiBannerKind>(null);
   const [text, setText] = useState("");
   const [view, setView] = useState<"customer" | "seller">("customer");
+  const [mode, setMode] = useState<Mode>("whatsapp");
+  // the bot's replies are never stored, so the Telegram chat lives here; approved drafts join it from the server
+  const [tg, setTg] = useState<TgLine[]>([]);
+  const [csvCount, setCsvCount] = useState<number>();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [unseen, setUnseen] = useState(0);
   const [toast, setToast] = useState<"" | "order" | "message">("");
   // Approve / discard are local only: the demo has no real customer, so nothing is ever sent.
@@ -143,14 +156,26 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const send = async (message: string) => {
     if (!shopId || !message.trim()) return;
     let order = false;
+    let counted = true;
     const ok = await run("send", async () => {
-      const res = await call<{ order_id: string | null } & Paused>("/api/simulator", { shopId, text: message.trim() });
-      order = !!res.order_id;
-      setBannerOverride(detectAiBanner([res]));
+      if (mode === "telegram") {
+        const at = new Date().toISOString(); // before the call, so the draft made on the server sorts after it
+        const res = await call<{ replies: string[]; outcome: { kind: string; result?: { order_id: string | null } & Paused } }>(
+          "/api/demo/telegram", { shopId, text: message.trim() });
+        setTg((l) => [...l, { id: `${at}-me`, me: true, text: message.trim(), at },
+          ...res.replies.map((r, i) => ({ id: `${at}-${i}`, me: false, text: r, at }))]);
+        counted = !!res.outcome.result;
+        order = !!res.outcome.result?.order_id;
+        if (res.outcome.result) setBannerOverride(detectAiBanner([res.outcome.result]));
+      } else {
+        const res = await call<{ order_id: string | null } & Paused>("/api/simulator", { shopId, text: message.trim() });
+        order = !!res.order_id;
+        setBannerOverride(detectAiBanner([res]));
+      }
       setText("");
       await load(shopId);
     }, () => send(message));
-    if (ok && view === "customer") {
+    if (ok && counted && view === "customer") {
       setToast(order ? "order" : "message");
       setUnseen((n) => n + 1);
     }
@@ -160,6 +185,18 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     setBannerOverride(detectAiBanner(res.results ?? []));
     await load(shopId);
   }, paste);
+  const importCsv = (csv: string) => shopId && run("csv", async () => {
+    // contract from the csv-form-import PR: same response shape as /api/demo/paste
+    const res = await call<{ results?: Paused[] }>("/api/demo/csv", { shopId, csv });
+    setCsvCount(res.results?.length ?? 0);
+    setBannerOverride(detectAiBanner(res.results ?? []));
+    await load(shopId);
+  }, () => importCsv(csv));
+  const changeShop = (id: string) => {
+    setShopId(id);
+    setTg([]);
+    setCsvCount(undefined);
+  };
   const reset = () => run("reset", async () => {
     pick((await call<{ shops: Shop[] }>("/api/demo/reset")).shops, state?.shop.name);
     setBannerOverride(null);
@@ -167,6 +204,8 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     setDiscarded(new Set());
     setToast("");
     setUnseen(0);
+    setTg([]);
+    setCsvCount(undefined);
   }, reset);
   const showSeller = () => {
     setView("seller");
@@ -180,7 +219,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   // each draft answers the customer message just before it
   const drafts = phone.flatMap((m, i) => {
     if (m.direction !== "out" || m.status !== "draft" || discarded.has(m.id)) return [];
-    const asked = phone.slice(0, i).reverse().find((x) => x.direction === "in");
+    const asked = phone.slice(0, i).reverse().find((x) => x.direction === "in" && x.channel === m.channel);
     return [{ draft: m, asked }];
   });
   const profit = useCountUp(plan?.profit ?? 0);
@@ -199,6 +238,11 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const disabled = !!busy || !state;
   const failedEmpty = error && !state;
   const aiBanner = bannerOverride ?? detectAiBanner(inbox);
+  const tone = MODES.find((x) => x.mode === mode)!.tone;
+  // shortcut: bot lines use the browser clock, drafts the server's; a skewed clock can misorder them
+  const tgChat = [...tg, ...phone.filter((m) => m.channel === "telegram" && approved.has(m.id))
+    .map((m) => ({ id: m.id, me: false, text: m.text, at: m.sent_at }))].sort((a, b) => a.at.localeCompare(b.at));
+  const csvRows = parseCsv(SAMPLE_FORM_CSV[state?.shop.name ?? ""] ?? "");
 
   return (
     <div className="min-h-dvh bg-text pb-10">
@@ -271,57 +315,140 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
       </div>
 
       <main className="mx-auto grid max-w-7xl items-start gap-8 px-4 sm:px-6 lg:grid-cols-[390px_1fr] lg:px-8">
-        {/* Simulated customer phone: messages here are labelled and never counted */}
-        <section aria-label={s("demo.phone_label")}
-          className={`${view === "customer" ? "flex" : "hidden"} h-[600px] lg:h-[min(800px,calc(100dvh-2rem))] lg:min-h-[560px] flex-col overflow-hidden rounded-card bg-raised lg:sticky lg:top-4 lg:flex lg:rounded-[2.75rem] lg:border-[10px] lg:border-text-2`}>
-          <header className="flex items-center gap-3 bg-primary px-4 py-3 text-on-primary lg:pt-5">
-            <span aria-hidden="true" className="grid size-10 place-items-center rounded-full bg-highlight font-display font-semibold text-text">
-              {state ? initials(state.shop.name) : "…"}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate font-semibold">{state?.shop.name ?? "…"}</p>
-              <p className="text-sm opacity-85">{s("demo.phone_sub")}</p>
-            </div>
-          </header>
-          <ol className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
-            {state && (
-              <li className="self-center rounded-full bg-surface px-3 py-0.5 text-sm text-muted">{s("demo.today")}</li>
-            )}
-            {state && phone.length === 0 && (
-              <li className="m-auto max-w-[30ch] text-center text-muted">{s("demo.phone_empty")}</li>
-            )}
-            {phone.filter((m) => m.direction === "in" || approved.has(m.id)).map((m) => (
-              <li key={m.id} className={`demo-in max-w-[85%] rounded-card px-3 py-2 ${m.direction === "in" ? "self-end rounded-br-sm bg-primary-soft" : "self-start rounded-bl-sm bg-surface"}`}>
-                <p className="text-text">{m.text}</p>
-                <p className="mt-1 text-right text-sm text-muted tabular-nums">{s("demo.simulated")} · {time(m.sent_at)}</p>
-              </li>
-            ))}
-            {busy === "send" && (
-              <li className="self-end text-sm text-muted" role="status">{s("demo.reading")}</li>
-            )}
-          </ol>
-          <div className="grid gap-2 border-t border-hairline bg-canvas p-3">
-            <p className="text-sm font-medium text-muted">{s("demo.send_as_customer")}</p>
-            <div className="flex flex-wrap gap-2">
-              {chips.map((c) => (
-                <button key={c} type="button" disabled={disabled} onClick={() => send(c)}
-                  className="min-h-11 cursor-pointer rounded-full border border-primary/50 bg-surface px-3 text-left text-base text-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-45">
-                  {c}
+        <div className={`${view === "customer" ? "grid" : "hidden"} min-w-0 gap-3 lg:sticky lg:top-4 lg:grid`}>
+          <div className="theme-dark grid gap-2">
+            <div role="group" aria-label={s("demo.mode")} className="grid grid-cols-3 gap-1 rounded-full border border-hairline bg-surface p-1">
+              {MODES.map((x) => (
+                <button key={x.mode} type="button" aria-pressed={mode === x.mode} onClick={() => setMode(x.mode)}
+                  className={`inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors duration-[120ms] ${mode === x.mode ? "bg-text text-canvas" : "text-muted hover:text-text"}`}>
+                  <Icon name={x.icon} className="hidden size-4 shrink-0 sm:block" />
+                  <span className="truncate">{s(`demo.mode_${x.mode}` as StringKey)}</span>
                 </button>
               ))}
             </div>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-              <label className="sr-only" htmlFor="phone-input">{s("demo.type_message")}</label>
-              <input id="phone-input" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={disabled}
-                placeholder={s("demo.type_message")}
-                className="min-h-11 min-w-0 flex-1 rounded-full border border-hairline-2 bg-surface px-4 text-base text-text placeholder:text-muted" />
-              <button disabled={disabled || !text.trim()} aria-label={s("demo.send")}
-                className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-on-primary disabled:cursor-not-allowed disabled:opacity-45">
-                <Icon name="arrow" className="size-5" />
-              </button>
-            </form>
+            <p className="text-sm text-muted">{s(`demo.how_${mode}` as StringKey)}</p>
+          </div>
+
+        {/* Simulated customer phone: messages here are labelled and never counted */}
+        <section aria-label={s("demo.phone_label")}
+          className="flex h-[600px] min-w-0 flex-col overflow-hidden rounded-card bg-raised lg:h-[min(740px,calc(100dvh-8rem))] lg:min-h-[520px] lg:rounded-[2.75rem] lg:border-[10px] lg:border-text-2">
+          <header className={`flex items-center gap-3 px-4 py-3 text-white lg:pt-5 ${tone}`}>
+            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-white/20 font-display font-semibold">
+              {mode === "csv" ? <Icon name="list" className="size-5" /> : state ? initials(state.shop.name) : "…"}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate font-semibold">
+                {mode === "csv" ? s("demo.csv_title") : state?.shop.name ?? "…"}{mode === "telegram" && ` · ${s("demo.tg_bot")}`}
+              </p>
+              <p className="truncate text-sm opacity-85">{mode === "csv" ? state?.shop.name ?? "…" : s("demo.phone_sub")}</p>
+            </div>
+          </header>
+
+          {mode === "csv" ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+              <div className="overflow-x-auto rounded-card border border-hairline bg-canvas">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-surface text-muted">
+                    <tr>{csvRows[0]?.map((h, i) => <th key={i} className="whitespace-nowrap px-3 py-2 font-semibold">{h}</th>)}</tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline">
+                    {csvRows.slice(1, 6).map((r, i) => (
+                      <tr key={i}>{r.map((c, j) => <td key={j} className="whitespace-nowrap px-3 py-2 text-text">{c}</td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {csvCount !== undefined && (
+                <p role="status" className="flex items-center gap-2 font-semibold text-ok">
+                  <Icon name="check" className="size-5" />{csvCount} {s("demo.csv_done")}
+                </p>
+              )}
+            </div>
+          ) : (
+            <ol className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
+              {state && (
+                <li className="self-center rounded-full bg-surface px-3 py-0.5 text-sm text-muted">{s("demo.today")}</li>
+              )}
+              {mode === "whatsapp" ? (
+                <>
+                  {state && !phone.some((m) => m.channel !== "telegram") && (
+                    <li className="m-auto max-w-[30ch] text-center text-muted">{s("demo.phone_empty")}</li>
+                  )}
+                  {phone.filter((m) => m.channel !== "telegram" && (m.direction === "in" || approved.has(m.id))).map((m) => (
+                    <li key={m.id} className={`demo-in max-w-[85%] rounded-card px-3 py-2 ${m.direction === "in" ? "self-end rounded-br-sm bg-primary-soft" : "self-start rounded-bl-sm bg-surface"}`}>
+                      <p className="text-text">{m.text}</p>
+                      <p className="mt-1 text-right text-sm text-muted tabular-nums">{s("demo.simulated")} · {time(m.sent_at)}</p>
+                    </li>
+                  ))}
+                </>
+              ) : (
+                <>
+                  {state && tgChat.length === 0 && (
+                    <li className="m-auto grid max-w-[30ch] justify-items-center gap-3 text-center text-muted">
+                      {s("demo.tg_empty")}
+                      <button type="button" disabled={disabled} onClick={() => send("/start")}
+                        className="min-h-11 cursor-pointer rounded-full bg-[#229ed9] px-6 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45">
+                        {s("demo.tg_start")}
+                      </button>
+                    </li>
+                  )}
+                  {tgChat.map((m) => (
+                    <li key={m.id} className={`demo-in max-w-[85%] rounded-card px-3 py-2 ${m.me ? "self-end rounded-br-sm bg-[#229ed9]/15" : "self-start rounded-bl-sm bg-surface"}`}>
+                      <p className="text-text">{m.text}</p>
+                      <p className="mt-1 text-right text-sm text-muted tabular-nums">{s("demo.simulated")} · {time(m.at)}</p>
+                    </li>
+                  ))}
+                </>
+              )}
+              {busy === "send" && (
+                <li className="self-end text-sm text-muted" role="status">{s("demo.reading")}</li>
+              )}
+            </ol>
+          )}
+
+          <div className="grid gap-2 border-t border-hairline bg-canvas p-3">
+            {mode === "csv" ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <Button onClick={() => importCsv(SAMPLE_FORM_CSV[state?.shop.name ?? ""] ?? "")}
+                  disabled={disabled || !csvRows.length} loading={busy === "csv"}>
+                  <Icon name="list" className="size-4" />{s("demo.csv_sample")}
+                </Button>
+                <Button variant="secondary" disabled={disabled} onClick={() => fileInput.current?.click()}>
+                  <Icon name="copy" className="size-4" />{s("demo.csv_upload")}
+                </Button>
+                <input ref={fileInput} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1} aria-hidden="true"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) importCsv(await file.text());
+                  }} />
+              </div>
+            ) : (mode === "whatsapp" || tgChat.length > 0) && (
+              <>
+                <p className="text-sm font-medium text-muted">{s("demo.send_as_customer")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {chips.map((c) => (
+                    <button key={c} type="button" disabled={disabled} onClick={() => send(c)}
+                      className="min-h-11 cursor-pointer rounded-full border border-primary/50 bg-surface px-3 text-left text-base text-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-45">
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+                  <label className="sr-only" htmlFor="phone-input">{s(mode === "telegram" ? "demo.tg_type" : "demo.type_message")}</label>
+                  <input id="phone-input" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} disabled={disabled}
+                    placeholder={s(mode === "telegram" ? "demo.tg_type" : "demo.type_message")}
+                    className="min-h-11 min-w-0 flex-1 rounded-full border border-hairline-2 bg-surface px-4 text-base text-text placeholder:text-muted" />
+                  <button disabled={disabled || !text.trim()} aria-label={s("demo.send")}
+                    className={`grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-white disabled:cursor-not-allowed disabled:opacity-45 ${tone}`}>
+                    <Icon name="arrow" className="size-5" />
+                  </button>
+                </form>
+              </>
+            )}
           </div>
         </section>
+        </div>
 
         {/* Live seller view: the same components as the app */}
         <section aria-label={s("demo.seller")}
@@ -334,7 +461,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
             {shops.length > 1 && (
               <label className="flex items-center gap-2 text-sm font-medium text-muted">
                 {s("demo.shop")}
-                <select value={shopId ?? ""} onChange={(e) => setShopId(e.target.value)} disabled={!!busy}
+                <select value={shopId ?? ""} onChange={(e) => changeShop(e.target.value)} disabled={!!busy}
                   className="min-h-11 rounded-control border border-hairline-2 bg-surface px-3 text-base text-text">
                   {shops.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
