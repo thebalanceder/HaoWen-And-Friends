@@ -14,8 +14,8 @@ export async function GET(req: Request) {
     dayPlan(db, shop.id, date),
     db.from("messages").select("id, direction, channel, text, label, status, sent_at, ai_json, customers(display_name)")
       .eq("shop_id", shop.id).eq("direction", "in").order("sent_at", { ascending: false }).limit(30),
-    db.from("messages").select("id, direction, text, status, sent_at")
-      .eq("shop_id", shop.id).eq("channel", "simulator").order("sent_at").limit(50),
+    db.from("messages").select("id, direction, channel, text, status, sent_at")
+      .eq("shop_id", shop.id).in("channel", ["simulator", "telegram"]).order("sent_at").limit(50),
     db.from("real_messages").select("id", { count: "exact", head: true }).eq("shop_id", shop.id).eq("direction", "in"),
   ]);
   return NextResponse.json({ shop, shops, date, plan, inbox: inbox.data ?? [], phone: phone.data ?? [], messageCount: counted.count ?? 0 });

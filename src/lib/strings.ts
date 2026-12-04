@@ -264,6 +264,30 @@ const dict = {
   "demo.error_hint": { ms: "Semak internet, kemudian cuba lagi.", en: "Check your internet, then try again." },
   "demo.banner_no_credit": { ms: "Kredit AI sudah habis. Mesej anda masih disimpan — cuba lagi nanti.", en: "AI credit used up. Your messages are still saved — try again later." },
   "demo.banner_ai_paused": { ms: "AI berhenti sekejap. Mesej anda disimpan — cuba lagi sebentar lagi.", en: "AI is temporarily paused. Messages are saved — try again in a moment." },
+  "demo.mode": { ms: "Cara pesanan masuk", en: "How orders come in" },
+  "demo.mode_whatsapp": { ms: "WhatsApp", en: "WhatsApp" },
+  "demo.mode_telegram": { ms: "Telegram", en: "Telegram" },
+  "demo.mode_csv": { ms: "CSV (Google Form)", en: "CSV (Google Form)" },
+  "demo.how_whatsapp": {
+    ms: "Pelanggan chat di WhatsApp. Penjual tampal chat (atau eksport) dan AI baca setiap mesej.",
+    en: "Customers chat on WhatsApp. The seller pastes the chat (or an export) and the AI reads each message.",
+  },
+  "demo.how_telegram": {
+    ms: "Pelanggan chat dengan bot kedai. Mesej terus masuk; balasan yang anda lulus dihantar balik melalui bot.",
+    en: "Customers chat with the shop's bot. Messages come straight in; replies you approve go back through the bot.",
+  },
+  "demo.how_csv": {
+    ms: "Pelanggan isi Google Form. Muat turun respons sebagai CSV dan import: satu baris, satu pesanan.",
+    en: "Customers fill a Google Form. Download the responses as CSV and import: one row, one order.",
+  },
+  "demo.tg_bot": { ms: "bot", en: "bot" },
+  "demo.tg_start": { ms: "Mula", en: "Start" },
+  "demo.tg_empty": { ms: "Tekan Mula untuk chat dengan bot kedai.", en: "Tap Start to chat with the shop's bot." },
+  "demo.tg_type": { ms: "Taip mesej kepada bot", en: "Message the bot" },
+  "demo.csv_title": { ms: "Respons borang", en: "Form responses" },
+  "demo.csv_sample": { ms: "Import respons contoh", en: "Import sample responses" },
+  "demo.csv_upload": { ms: "Muat naik CSV anda", en: "Upload your CSV" },
+  "demo.csv_done": { ms: "baris diimport", en: "rows imported" },
 
   // /kit page (U0 design kit)
   "kit.title": { ms: "Kit UI", en: "UI kit" },
