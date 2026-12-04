@@ -84,7 +84,7 @@ const copy = {
     previewBoxes: "boxes",
     previewProfit: "Profit tonight",
     previewSplit: "Sales RM380 · Cost RM166",
-    enter: "Sign in",
+    enter: "Open app",
     shopCta: "Open in demo",
     howHeading: "How a busy night stays sorted",
     steps: [

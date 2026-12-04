@@ -30,6 +30,7 @@ const COPY = {
     itemName: "Nama item",
     itemPrice: "Harga (RM)",
     itemUnit: "Unit",
+    removePhoto: "Buang gambar",
     subtitle: "Berbual sekejap — siap dalam 2 minit. Tiada apa disimpan sehingga anda tekan Simpan.",
     greeting:
       "Hai! Jom sediakan kedai anda. Apa nama kedai anda, dan anda buat ikut tempahan atau jual stok sedia ada? Anda juga boleh muat naik gambar senarai harga.",
@@ -82,6 +83,7 @@ const COPY = {
     itemName: "Item name",
     itemPrice: "Price (RM)",
     itemUnit: "Unit",
+    removePhoto: "Remove photo",
     subtitle: "Quick chat — ready in ~2 minutes. Nothing is saved until you tap Save.",
     greeting:
       "Hi! Let's set up your shop. What's your shop name, and do you make to order or sell from stock? You can also upload a photo of your price list.",
@@ -637,7 +639,7 @@ export default function SetupPage() {
               </div>
               <button
                 type="button"
-                aria-label={c.removeItem}
+                aria-label={c.removePhoto}
                 onClick={() => setPendingImage(null)}
                 className="flex size-11 cursor-pointer items-center justify-center text-bad"
               >
