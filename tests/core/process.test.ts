@@ -217,15 +217,16 @@ describe("processMessage", () => {
     vi.mocked(callJson).mockRejectedValueOnce(new AiPaused("no_credit"));
     const paused = await processMessage(KUIH, f.message, db);
     expect(paused.status).toBe("ai_paused");
+    const id = paused.message_id!;
     const count = async () => Number((await one<{ n: number }>(`select count(*)::int as n from messages where direction = 'in'`))!.n);
     const before = await count();
 
-    expect(await retryMessage(db, AYU, paused.message_id)).toBeNull(); // another shop's message: untouched
+    expect(await retryMessage(db, AYU, id)).toBeNull(); // another shop's message: untouched
     vi.mocked(callJson).mockResolvedValueOnce(f.ai);
-    const res = ProcessResult.parse(await retryMessage(db, KUIH, paused.message_id));
+    const res = ProcessResult.parse(await retryMessage(db, KUIH, id));
     expect(res).toMatchObject({ message_id: paused.message_id, status: "processed" });
     expect(res.order_id).not.toBeNull();
-    expect(await retryMessage(db, KUIH, paused.message_id)).toBeNull(); // no longer paused: no second run
+    expect(await retryMessage(db, KUIH, id)).toBeNull(); // no longer paused: no second run
     expect(await count()).toBe(before);
     expect(await one(`select count(*)::int as n from messages where text = $1 and direction = 'in'`, [f.message.text])).toEqual({ n: 1 });
   });
