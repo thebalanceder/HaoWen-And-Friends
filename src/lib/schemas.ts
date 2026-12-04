@@ -138,5 +138,6 @@ export const PlanResult = z.object({
   previous_profit: z.number().nullable(), // same window one week earlier; null = no orders then
   order_count: z.number().int().nonnegative(),
   unpaid_count: z.number().int().nonnegative(), // pay_status unpaid or check
+  pending_review: z.number().int().nonnegative(), // orders in the window left out until the seller reviews them
 });
 export type PlanResult = z.infer<typeof PlanResult>;

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildPlan, type PlanData } from "../../src/lib/plan";
+import { buildPlan, ORDER_IN_REVIEW, type PlanData } from "../../src/lib/plan";
 import { PlanResult } from "../../src/lib/schemas";
 import expected from "../fixtures/seed-expected.json";
 
@@ -21,7 +21,8 @@ let tomorrow: string; // seed pickups are tomorrow, Malaysia time
 async function load(shopId: string): Promise<PlanData> {
   const q = async (sql: string) => (await db.query<any>(sql, [shopId])).rows;
   const [shop] = await q(`select business_type, lead_time_days from shops where id = $1`);
-  const orders = await q(`select id, status, pay_status, pickup_at from orders where shop_id = $1 and status <> 'cancelled'`);
+  const orders = await q(`select o.id, o.status, o.pay_status, o.pickup_at, ${ORDER_IN_REVIEW} as review
+    from orders o where o.shop_id = $1 and o.status <> 'cancelled'`);
   const lines = await q(`select l.* from order_lines l join orders o on o.id = l.order_id where o.shop_id = $1`);
   return {
     shop,
@@ -121,5 +122,49 @@ describe("dayPlan — Tonight figures (#146)", () => {
     expect(next.previous_profit).toBe(e.profit);
     expect(next.order_count).toBe(0);
     expect(buildPlan(data, "2000-01-01").previous_profit).toBeNull();
+  });
+});
+
+describe("dayPlan — Perlu semak orders wait for the seller (QA bug 4)", () => {
+  const e = expected.kuih_kak_ani;
+  const shop = e.shop_id, zul = "d0000000-0000-4000-8000-000000000001";
+  const msg = "e0000000-0000-4000-8000-000000000099", reply = "e0000000-0000-4000-8000-000000000098";
+  const order = "f0000000-0000-4000-8000-000000000099", karipap = "b0000000-0000-4000-8000-000000000003";
+
+  beforeAll(async () => {
+    // Kuih paste repro: "Kak karipap 3 bungkus ye, ambil esok pagi pukul 9" → order made, message left Perlu semak
+    await db.query(`insert into messages (id, shop_id, customer_id, direction, channel, text, sent_at, label, label_by, ai_json, status)
+      values ($1, $2, $3, 'in', 'paste', 'Kak karipap 3 bungkus ye, ambil esok pagi pukul 9', now(), 'order', 'ai',
+              '{"reason":"ungrounded_draft"}', 'needs_review')`, [msg, shop, zul]);
+    await db.query(`insert into orders (id, shop_id, customer_id, pickup_at, payment_method, source_message_id)
+      values ($1, $2, $3, (((now() at time zone 'Asia/Kuala_Lumpur')::date + 1) + time '09:00') at time zone 'Asia/Kuala_Lumpur', 'cod', $4)`,
+      [order, shop, zul, msg]);
+    await db.query(`insert into order_lines (order_id, item_id, qty, unit_price) values ($1, $2, 3, 8.00)`, [order, karipap]);
+  });
+  afterAll(async () => {
+    await db.query(`delete from orders where id = $1`, [order]);
+    await db.query(`delete from messages where id in ($1, $2)`, [reply, msg]);
+  });
+
+  it("is left out of make, revenue, cost, counts; pending_review = 1", async () => {
+    const plan = PlanResult.parse(buildPlan(await load(shop), tomorrow));
+    expect(byName(plan.make, (m) => m.qty)).toEqual(e.make); // Karipap stays 1
+    expect([plan.revenue, plan.cost, plan.profit]).toEqual([88, 15.95, 72.05]); // seed totals, not +RM24
+    expect([plan.order_count, plan.pending_review]).toEqual([3, 1]);
+  });
+
+  it("a draft that is only waiting (not sent) still keeps it out", async () => {
+    await db.query(`insert into messages (id, shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
+      values ($1, $2, $3, 'out', 'paste', 'Baik, kami semak dulu ye', now(), 'draft', $4)`, [reply, shop, zul, msg]);
+    expect(buildPlan(await load(shop), tomorrow).pending_review).toBe(1);
+  });
+
+  it("counts once the seller sends her reply: +3 karipap, +RM24 revenue, +RM6.60 cost", async () => {
+    await db.query(`update messages set status = 'sent' where id = $1`, [reply]);
+    const plan = PlanResult.parse(buildPlan(await load(shop), tomorrow));
+    expect(byName(plan.make, (m) => m.qty)).toEqual({ ...e.make, Karipap: 4 });
+    // 88 + 3×8 = 112; 15.95 + 3×2.20 = 22.55; 112 − 22.55 = 89.45
+    expect([plan.revenue, plan.cost, plan.profit]).toEqual([112, 22.55, 89.45]);
+    expect([plan.order_count, plan.pending_review]).toEqual([4, 0]);
   });
 });
