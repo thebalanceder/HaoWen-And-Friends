@@ -265,6 +265,17 @@ const dict = {
   "shell.status.note": { ms: "Hanya untuk anda buat masa ini.", en: "Only you see this for now." },
   "shell.home": { ms: "Laman utama", en: "Home" },
   "shell.demo": { ms: "Cuba demo", en: "Try the demo" },
+  // Orders page (U5)
+  "orders.today": { ms: "Hari ini", en: "Today" },
+  "orders.tomorrow": { ms: "Esok", en: "Tomorrow" },
+  "orders.late": { ms: "Lewat", en: "Late" },
+  "orders.active": { ms: "tempahan aktif", en: "open orders" },
+  "orders.subtitle": { ms: "Ikut hari ambil. Harga dari menu anda.", en: "By pickup day. Prices from your menu." },
+  "orders.empty": { ms: "Belum ada tempahan aktif", en: "No open orders yet" },
+  "orders.empty_hint": { ms: "Bila pelanggan pesan, tempahan muncul di sini ikut hari ambil.", en: "When customers order, their orders show here by pickup day." },
+  "orders.open_inbox": { ms: "Buka Peti masuk", en: "Open Inbox" },
+  "orders.loading": { ms: "Sedang muat tempahan", en: "Loading orders" },
+  "orders.cancel_hint": { ms: "Tekan sekali lagi untuk batal.", en: "Tap again to cancel." },
 } as const satisfies Record<string, Record<Lang, string>>;
 
 export type StringKey = keyof typeof dict;

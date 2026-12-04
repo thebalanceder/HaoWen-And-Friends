@@ -44,6 +44,7 @@ export function OrderButtons({ orderId, lang }: { orderId: string; lang: Lang })
           {arm ? t(lang, "orders.cancel_confirm") : t(lang, "orders.cancel")}
         </Button>
       </div>
+      <p aria-live="polite" className="text-sm text-bad empty:hidden">{arm ? t(lang, "orders.cancel_hint") : ""}</p>
       <FixNote result={result} lang={lang} />
     </div>
   );
