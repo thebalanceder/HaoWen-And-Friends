@@ -31,7 +31,7 @@ export function TabBar({ current, lang, badges = {} }: Props) {
                 aria-current={active ? "page" : undefined}
                 className={`relative grid min-h-15 justify-items-center gap-0.5 py-2 text-sm font-semibold transition-colors duration-[120ms] ${
                   active
-                    ? "text-text before:absolute before:inset-x-[28%] before:-top-px before:h-0.5 before:rounded-full before:bg-text"
+                    ? "text-primary before:absolute before:inset-x-[28%] before:-top-px before:h-0.5 before:rounded-full before:bg-primary"
                     : "text-muted hover:text-text"
                 }`}
               >

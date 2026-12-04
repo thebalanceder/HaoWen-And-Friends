@@ -198,6 +198,14 @@ const dict = {
   "kit.full": { ms: "Sabtu dah penuh untuk seri muka (60/60)", en: "Saturday is full for seri muka (60/60)" },
   "kit.pickup_sat_am": { ms: "Ambil Sabtu, pagi", en: "Pickup Saturday, morning" },
   "kit.pickup_sat_pm": { ms: "Ambil Sabtu, petang", en: "Pickup Saturday, afternoon" },
+  // app shell (U2)
+  "shell.status": { ms: "Status kedai", en: "Shop status" },
+  "shell.status.open": { ms: "Buka", en: "Open" },
+  "shell.status.full": { ms: "Penuh malam ini", en: "Full tonight" },
+  "shell.status.closed": { ms: "Tutup", en: "Closed" },
+  "shell.status.note": { ms: "Hanya untuk anda buat masa ini.", en: "Only you see this for now." },
+  "shell.home": { ms: "Laman utama", en: "Home" },
+  "shell.demo": { ms: "Cuba demo", en: "Try the demo" },
 } as const satisfies Record<string, Record<Lang, string>>;
 
 export type StringKey = keyof typeof dict;
