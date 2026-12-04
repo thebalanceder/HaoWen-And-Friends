@@ -24,6 +24,12 @@ describe("pickShop", () => {
     ])).toBe("a");
   });
 
+  it("two copies made in the same instant (Try demo): the same one opens every time, whatever order they come in", () => {
+    const at = "2026-12-04T08:58:32.403Z";
+    expect(pickShop([shop("b-ayu", true, at), shop("a-kuih", true, at)])).toBe("a-kuih");
+    expect(pickShop([shop("a-kuih", true, at), shop("b-ayu", true, at)])).toBe("a-kuih");
+  });
+
   it("only demo copies (a Try demo visitor): the oldest copy opens", () => {
     expect(pickShop([
       shop("ayu", true, "2026-12-04T10:00:00.002Z"),

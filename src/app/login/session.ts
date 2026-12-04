@@ -41,9 +41,11 @@ export function loginError(code: string | undefined): LoginError {
 
 export type OwnShop = { id: string; is_demo: boolean; created_at: string };
 
-/** The shop the seller app opens: a real shop before a demo copy, then the oldest. None → null (go to Setup). */
+/** The shop the seller app opens: a real shop before a demo copy, then the oldest. None → null (go to Setup).
+ *  Try demo makes its copies in the same instant, so a tie goes to the lower id: the same shop opens every visit. */
 export function pickShop(shops: OwnShop[]): string | null {
   const sorted = [...shops].sort((a, b) =>
-    Number(a.is_demo) - Number(b.is_demo) || Date.parse(a.created_at) - Date.parse(b.created_at));
+    Number(a.is_demo) - Number(b.is_demo) || Date.parse(a.created_at) - Date.parse(b.created_at) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return sorted[0]?.id ?? null;
 }
