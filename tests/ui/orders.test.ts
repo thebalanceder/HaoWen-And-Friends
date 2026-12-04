@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OrderFixes } from "@/app/(app)/orders/fix";
 import { fixOrder, loadOrders } from "@/app/(app)/orders/orders";
 import type { Db } from "@/lib/orders";
+import { undo } from "@/lib/undo";
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
 const AYU = "a0000000-0000-4000-8000-000000000051";
@@ -101,5 +102,47 @@ describe("Orders: cancel and mark done", () => {
     expect(live.map((o) => o.id)).toEqual([BEN]);
     expect(closed.map((o) => [o.id, o.status]).sort()).toEqual(
       [[DINA, "done"], [AINA, "cancelled"], [AINA_KARIPAP, "cancelled"]].sort());
+  });
+});
+
+describe("Orders: what Undo would undo (#157)", () => {
+  const find = async (id: string) => {
+    const { live, closed } = await loadOrders(db, KUIH);
+    return [...live, ...closed].find((o) => o.id === id)!;
+  };
+
+  it("nothing to undo on an order nobody has touched", async () => {
+    expect((await find(AINA)).undo).toBeNull();
+  });
+
+  it("a cancelled order offers to undo the cancel; undoing it opens the order again with nothing left to undo", async () => {
+    await fixOrder(db, KUIH, AINA, "cancel");
+    const card = await find(AINA);
+    expect(card.status).toBe("cancelled");
+    expect(card.undo).toEqual({ id: expect.any(Number), kind: "order_cancelled" });
+
+    await undo(db, KUIH, card.undo!.id);
+    const again = await find(AINA);
+    expect(again.status).toBe("open");
+    expect(again.undo).toBeNull();
+  });
+
+  it("steps back one change at a time: collected first, then the AI's change before it", async () => {
+    await logBenChange();
+    expect((await find(BEN)).undo).toMatchObject({ kind: "order_changed" });
+    await fixOrder(db, KUIH, BEN, "done");
+    const done = await find(BEN);
+    expect(done.undo).toMatchObject({ kind: "order_done" });
+
+    await undo(db, KUIH, done.undo!.id);
+    const back = await find(BEN);
+    expect(back.status).toBe("open");
+    expect(back.undo).toMatchObject({ kind: "order_changed" });
+  });
+
+  it("an order the AI made is not offered for undo (Cancel does that job)", async () => {
+    await db.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
+                    values ($1, 'ai', 'order_created', 'orders', $2, null, null)`, [KUIH, AINA]);
+    expect((await find(AINA)).undo).toBeNull();
   });
 });
