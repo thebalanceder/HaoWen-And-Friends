@@ -97,9 +97,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ custome
             <p className="text-sm text-muted">{s("inbox.drafts_note")}</p>
           </div>
           {drafts.map((d) => (
-            <Card key={d.id}>
-              <DraftReply id={d.id} text={d.text} phone={d.phone} simulated={d.simulated} lang={lang} />
-            </Card>
+            <DraftReply key={d.id} id={d.id} text={d.text} phone={d.phone} simulated={d.simulated} lang={lang} />
           ))}
         </section>
       ) : null}

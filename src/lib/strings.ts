@@ -298,6 +298,27 @@ const dict = {
   "paste.close": { ms: "Tutup", en: "Close" },
   "paste.failed": { ms: "Tak dapat baca chat ini", en: "Couldn't read this chat" },
   "paste.failed_kept": { ms: "Teks anda masih ada di bawah. Tiada apa dihantar kepada pelanggan.", en: "Your text is still below. Nothing was sent to the customer." },
+  // Tonight redesign (U3)
+  "u3.profit_today": { ms: "Untung hari ini", en: "Profit today" },
+  "u3.profit_tomorrow": { ms: "Untung esok", en: "Profit tomorrow" },
+  "u3.vs_none": { ms: "Perbandingan minggu lepas akan datang", en: "Last-week comparison coming soon" },
+  "u3.of_revenue": { ms: "daripada jualan", en: "of revenue" },
+  "u3.revenue_share": { ms: "jualan", en: "of revenue" },
+  "u3.no_data": { ms: "Belum ada data", en: "No data yet" },
+  "u3.empty_title": { ms: "Tiada tempahan untuk hari ini", en: "No orders for this day" },
+  "u3.empty_why": { ms: "Tampal chat pelanggan dan AI akan susun tempahan untuk anda.", en: "Paste customer chats and the AI sorts the orders for you." },
+  "u3.paste": { ms: "Tampal chat", en: "Paste chat" },
+  "u3.never_sent": { ms: "Tiada yang dihantar tanpa anda", en: "Nothing goes out without you" },
+  "u3.draft_label": { ms: "Draf balasan", en: "Draft reply" },
+  "u3.approve_send": { ms: "Lulus & hantar", en: "Approve & send" },
+  "u3.work": { ms: "Kerja malam ini", en: "Tonight's batch" },
+  "u3.stock_ok": { ms: "Stok cukup", en: "Enough stock" },
+  "u3.to_buy": { ms: "bahan perlu dibeli", en: "ingredients to buy" },
+  "u3.shopping_list": { ms: "Senarai beli", en: "Shopping list" },
+  "u3.reply_self": { ms: "Balas sendiri", en: "Reply yourself" },
+  "u3.add_to_menu": { ms: "Tambah ke menu", en: "Add to menu" },
+  "u3.loading": { ms: "Memuat Malam ini", en: "Loading Tonight" },
+  "u3.keys": { ms: "Pintasan: A lulus, E ubah, D buang", en: "Shortcuts: A approve, E edit, D discard" },
 } as const satisfies Record<string, Record<Lang, string>>;
 
 export type StringKey = keyof typeof dict;
