@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectAiBanner, formatApiError, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY, withDraftText } from "@/lib/demo";
+import { detectAiBanner, formatApiError, isStaleCopy, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY, withDraftText } from "@/lib/demo";
 import { NormalizedMessage } from "@/lib/schemas";
 
 const now = new Date("2026-12-02T15:30:00Z"); // 23:30 in Malaysia
@@ -34,6 +34,23 @@ describe("demo helpers", () => {
   it("tomorrow is a Malaysia (UTC+8) date", () => {
     expect(tomorrowMY(now)).toBe("2026-12-03"); // 23:30 on 2 Dec in MY
     expect(tomorrowMY(new Date("2026-12-02T17:00:00Z"))).toBe("2026-12-04"); // 01:00 on 3 Dec in MY, still 2 Dec in UTC
+  });
+});
+
+describe("stale demo copy", () => {
+  // now = 23:30 on 2 Dec in MY; expires_at = clone time + 24 h
+  it("is fresh when cloned earlier today in Malaysia", () => {
+    expect(isStaleCopy("2026-12-03T00:30:00Z", now)).toBe(false); // cloned 08:30 on 2 Dec MY
+  });
+  it("is stale when cloned yesterday in Malaysia, even under 24 h ago", () => {
+    expect(isStaleCopy("2026-12-02T15:00:00Z", now)).toBe(true); // cloned 23:00 on 1 Dec MY
+  });
+  it("uses the Malaysia day, not the UTC day", () => {
+    // cloned 2 Dec 15:30Z = 23:30 on 2 Dec MY; at 3 Dec 00:30 MY (still 2 Dec UTC) it is stale
+    expect(isStaleCopy("2026-12-03T15:30:00Z", new Date("2026-12-02T16:30:00Z"))).toBe(true);
+  });
+  it("treats a missing expiry as fresh", () => {
+    expect(isStaleCopy(null, now)).toBe(false);
   });
 });
 

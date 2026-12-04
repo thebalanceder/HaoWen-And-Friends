@@ -40,6 +40,16 @@ export function tomorrowMY(now: Date): string {
   return new Date(now.getTime() + 8 * 3600_000 + 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Today's date in Malaysia (UTC+8) as YYYY-MM-DD. */
+const todayMY = (t: number) => new Date(t + 8 * 3600_000).toISOString().slice(0, 10);
+
+/** True when a demo copy was cloned before today in Malaysia: its seed orders are dated for the clone day, so Tonight is empty. */
+export function isStaleCopy(expiresAt: string | null, now: Date): boolean {
+  if (!expiresAt) return false;
+  // clone_demo_shop sets expires_at = clone time + 24 h
+  return todayMY(Date.parse(expiresAt) - 86_400_000) < todayMY(now.getTime());
+}
+
 export type ErrorLang = "ms" | "en";
 export type AiBannerKind = "no_credit" | "ai_paused" | null;
 
