@@ -165,6 +165,12 @@ function Section({ title, count, aside, tone = "plain", children }: {
   );
 }
 
+/** "+RM12.00" / "−RM3.00": this plan's profit against the same day last week. */
+const vsWeek = (now: number, before: number) => {
+  const d = Math.round((now - before) * 100) / 100;
+  return `${d < 0 ? "−" : "+"}${rm(Math.abs(d))}`;
+};
+
 /** The profit hero (dark, pandan glow) and the three figures it is made of. */
 function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToday: boolean }) {
   const s = (k: StringKey) => t(lang, k);
@@ -178,8 +184,9 @@ function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToda
         <div className="grid gap-2">
           <p className="text-sm font-medium text-muted">{label}</p>
           <Profit value={plan.profit} />
-          {/* placeholder until B1 exposes last week's figure (#146) */}
-          <p className="text-sm text-muted">{s("u3.vs_none")}</p>
+          <p className="text-sm text-muted tabular-nums">
+            {plan.previous_profit == null ? s("u3.vs_none") : `${vsWeek(plan.profit, plan.previous_profit)} ${s("u3.vs_last_week")}`}
+          </p>
         </div>
         <div className="grid gap-2">
           <div aria-hidden className="flex h-2 gap-1">
@@ -201,8 +208,8 @@ function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToda
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-1 sm:gap-3">
         <StatCard label={s("word.revenue")} value={small(rm(plan.revenue))} />
         <StatCard label={s("word.cost")} value={small(rm(plan.cost))} comparison={`${costPct}% ${s("u3.revenue_share")}`} />
-        {/* order count isn't in the plan yet (#146) */}
-        <StatCard label={s("tab.orders")} value={small("—")} comparison={s("u3.no_data")} />
+        <StatCard label={s("tab.orders")} value={small(String(plan.order_count))}
+          comparison={plan.order_count ? `${plan.unpaid_count} ${s("pay.unpaid").toLowerCase()}` : s("u3.no_data")} />
       </div>
     </div>
   );

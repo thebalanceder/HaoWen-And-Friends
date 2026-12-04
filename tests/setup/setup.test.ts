@@ -215,7 +215,7 @@ describe("saveShopConfig + loadShopConfig + plan reflection (PGlite)", () => {
     const recipe_lines = items.length
       ? ((await db.query(`select item_id, ingredient_id, qty_per_unit from recipe_lines where item_id = any($1::uuid[])`, [items.map((i) => i.id)])).rows as any[])
       : [];
-    const ordersRaw = (await db.query(`select id, status, pickup_at from orders where shop_id = $1 and status <> 'cancelled'`, [shopId])).rows as any[];
+    const ordersRaw = (await db.query(`select id, status, pay_status, pickup_at from orders where shop_id = $1 and status <> 'cancelled'`, [shopId])).rows as any[];
     const orders = [];
     for (const o of ordersRaw) {
       const lines = (await db.query(`select item_id, qty, unit_price from order_lines where order_id = $1`, [o.id])).rows as any[];

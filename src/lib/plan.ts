@@ -10,15 +10,21 @@ export type PlanData = {
   ingredients: { id: string; name: string; buy_unit: string; cost_per_buy_unit: Num; in_pantry: Num }[];
   recipe_lines: { item_id: string; ingredient_id: string; qty_per_unit: Num }[];
   /** Non-cancelled orders of the shop, any date. */
-  orders: { id: string; status: string; pickup_at: string | Date | null; order_lines: { item_id: string; qty: number; unit_price: Num }[] }[];
+  orders: { id: string; status: string; pay_status: string; pickup_at: string | Date | null; order_lines: { item_id: string; qty: number; unit_price: Num }[] }[];
 };
 
 const DAY = 86_400_000;
 const sen = (rm: number) => Math.round(rm * 100); // money maths in whole sen
 const rm = (s: number) => s / 100;
 
-/** `date` is a Malaysia (UTC+8) day; the window covers lead_time_days days from it. */
+/** `date` is a Malaysia (UTC+8) day; the window covers lead_time_days days from it.
+ *  previous_profit is the same window one week earlier, null when that window had no orders. */
 export function buildPlan(d: PlanData, date: string): PlanResult {
+  const prev = windowPlan(d, new Date(Date.parse(`${date}T00:00:00Z`) - 7 * DAY).toISOString().slice(0, 10));
+  return { ...windowPlan(d, date), previous_profit: prev.order_count ? prev.profit : null };
+}
+
+function windowPlan(d: PlanData, date: string): Omit<PlanResult, "previous_profit"> {
   const start = Date.parse(`${date}T00:00:00+08:00`);
   const end = start + Math.max(1, d.shop.lead_time_days) * DAY;
   const live = d.orders.filter((o) => o.status !== "cancelled");
@@ -77,6 +83,8 @@ export function buildPlan(d: PlanData, date: string): PlanResult {
     revenue: rm(revenue),
     cost: rm(cost),
     profit: rm(revenue - cost),
+    order_count: inWindow.length,
+    unpaid_count: inWindow.filter((o) => o.pay_status !== "paid").length, // 'check' = slip not yet confirmed
   };
 }
 
@@ -92,7 +100,7 @@ export async function dayPlan(db: SupabaseClient, shopId: string, date: string):
     one(db.from("items").select("id, name, unit, unit_cost, stock_qty, low_stock_at, active").eq("shop_id", shopId)),
     one(db.from("ingredients").select("id, name, buy_unit, cost_per_buy_unit, in_pantry").eq("shop_id", shopId)),
     // shortcut: reads every non-cancelled order of the shop; add a pickup_at range filter if order history grows large
-    one(db.from("orders").select("id, status, pickup_at, order_lines(item_id, qty, unit_price)").eq("shop_id", shopId).neq("status", "cancelled")),
+    one(db.from("orders").select("id, status, pay_status, pickup_at, order_lines(item_id, qty, unit_price)").eq("shop_id", shopId).neq("status", "cancelled")),
   ]);
   const recipe_lines = await one(
     db.from("recipe_lines").select("item_id, ingredient_id, qty_per_unit").in("item_id", (items as PlanData["items"]).map((i) => i.id)),
