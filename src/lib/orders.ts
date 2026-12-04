@@ -147,6 +147,13 @@ export type Grounding = { prices: number[]; items?: { names: string[]; price: nu
 
 const sen = (n: number) => Math.round(n * 100);
 
+/** BM and EN month names and short forms, lower-case, to month number. */
+const MONTHS = new Map<string, number>(
+  [["jan", "januari", "january"], ["feb", "februari", "february"], ["mac", "mar", "march"], ["apr", "april"],
+   ["mei", "may"], ["jun", "june"], ["jul", "julai", "july"], ["ogos", "aug", "august"],
+   ["sep", "sept", "september"], ["okt", "oct", "oktober", "october"], ["nov", "november"], ["dis", "dec", "disember", "december"]]
+    .flatMap((names, i) => names.map((n): [string, number] => [n, i + 1])));
+
 /** Every amount ("RM x", "x ringgit") and numeric date in the draft must be grounded, else the fallback replaces it and the
  *  seller reviews. Strict whitelist: an amount passes only in one of two shapes, with only spaces or `: - = ( @` between:
  *  - "<item name or alias> RM<price>", the longest name ending there ("seri muka pandan"), at that item's DB price;
@@ -154,7 +161,8 @@ const sen = (n: number) => Math.round(n * 100);
  *    start the draft, follow punctuation, or follow one filler word ("nak", "kak", "harga"...) or a quantity ("3 helai kemeja RM25": still the unit price);
  *  - "jumlah|total|semua RM<x>", at one of this customer's order totals.
  *  Anything else ("RM12 untuk seri muka", "Harga RM10", "kuih bahulu RM10") goes to review: the safe side.
- *  Pure, so the eval and P33 reuse it. shortcut: numeric dates only (2026-12-05, 5/12); "5 Disember" isn't checked. */
+ *  Pure, so the eval and P33 reuse it. shortcut: dates read as 2026-12-05, 5/12 or "5 Disember|Dis|Dec" (BM/EN months,
+ *  day first); "Disember 5" or "5hb" aren't checked, add them if drafts start writing dates that way. */
 export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
   const totals = new Set(allowed.prices.map(sen));
   const names = (allowed.items ?? []).flatMap((it) => it.names.map((n) => ({ n: n.toLowerCase(), price: sen(it.price) })));
@@ -179,7 +187,11 @@ export function checkDraft(draft: string, allowed: Grounding): { draft: string; 
   const isoOk = (draft.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []).every((d) => days.includes(d));
   // "1/2 kotak" also reads as a date and goes to review: the safe side
   const dmOk = [...draft.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g)].every((m) => dayMonth.has(`${+m[1]}/${+m[2]}`));
-  return amountsOk && isoOk && dmOk ? { draft, reason: null } : { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
+  const wordOk = [...draft.matchAll(/(?<![\p{L}\d])(\d{1,2})\s*(\p{L}+)/gu)].every((m) => {
+    const month = MONTHS.get(m[2].toLowerCase());
+    return month === undefined || dayMonth.has(`${+m[1]}/${month}`);
+  });
+  return amountsOk && isoOk && dmOk && wordOk ? { draft, reason: null } : { draft: DRAFT_FALLBACK, reason: "ungrounded_draft" };
 }
 
 /** The seller's approved replies (P33): `reply_sent` rows point at the sent reply, whose `reply_to` is the incoming message.

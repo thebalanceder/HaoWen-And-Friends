@@ -55,6 +55,14 @@ describe("checkDraft (P28)", () => {
     expect(checkDraft("Ambil 2026-12-09 ye", allowed).reason).toBe("ungrounded_draft");
     expect(checkDraft("Ambil 9/12/2026 ye", allowed).reason).toBe("ungrounded_draft");
   });
+  it("month words read as the same date as day/month (T20)", () => {
+    const allowed = { prices: [], dates: ["2026-12-05 Sabtu/Saturday"] };
+    for (const d of ["5/12", "5 Disember", "5 Dis", "5 Dec", "5 december"])
+      expect(checkDraft(`Ambil ${d} ye`, allowed).reason).toBeNull();
+    for (const d of ["9 Disember", "9 Dis", "9 Dec", "5 Mac", "5 Ogos", "5 Okt", "5 Mei"])
+      expect(checkDraft(`Ambil ${d} ye`, allowed).reason).toBe("ungrounded_draft");
+    expect(checkDraft("Ambil 5 kotak ye", allowed).reason).toBeNull(); // not a month word
+  });
   it("a draft with no amount or date passes", () =>
     expect(checkDraft("Baik kak, dah catat ye 😊", { prices: [] }).reason).toBeNull());
   describe("item-aware prices", () => {
