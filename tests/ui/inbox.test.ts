@@ -2,10 +2,13 @@
 // stores the message the way the real one does (saveIncoming) and labels it, so no ILMU call is made.
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AiPaused, callJson } from "@/lib/ilmu";
 import { creditOut, customerNames, ingest, loadInbox, loadInboxView, needsHer, relabel, stampToIso, toNormalized, type CustomerRow } from "@/app/(app)/inbox/inbox";
 import { finishMessage, saveIncoming, type Db } from "@/lib/orders";
 import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
+
+vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
 const AYU = "a0000000-0000-4000-8000-000000000051";
@@ -126,6 +129,23 @@ describe("ingest + loadInbox", () => {
       return ok(shopId, m, q);
     };
     expect(await ingest(db, KUIH, r.messages, flaky)).toEqual({ ok: 4, failed: 1, paused: 0, noCredit: 0 });
+  });
+
+  it("pasting a paused message again re-runs the stored one, no second row (#158)", async () => {
+    const r = toNormalized("nak 2 kotak kuih", "Siti", NOW);
+    if (!r.ok) throw new Error("expected ok");
+    const pause = async (shopId: string, m: NormalizedMessage, q: Db) => {
+      const { messageId } = await saveIncoming(q, shopId, m);
+      await finishMessage(q, messageId, "ai_paused", null, { reason: "no_credit", candidate_order_ids: [] });
+      return { status: "ai_paused", review_reason: "no_credit" };
+    };
+    await ingest(db, KUIH, r.messages, pause);
+    vi.mocked(callJson).mockRejectedValueOnce(new AiPaused("no_credit")); // still out of credit
+    const again = toNormalized("nak 2 kotak kuih", "Siti", new Date(NOW.getTime() + 60_000));
+    if (!again.ok) throw new Error("expected ok");
+    expect(await ingest(db, KUIH, again.messages, pause)).toEqual({ ok: 0, failed: 0, paused: 1, noCredit: 1 });
+    expect(vi.mocked(callJson)).toHaveBeenCalledTimes(1);
+    expect((await pg.query(`select 1 from messages where text = 'nak 2 kotak kuih'`)).rows).toHaveLength(1);
   });
 
   it("shows only incoming messages of this shop, image-only ones included", async () => {

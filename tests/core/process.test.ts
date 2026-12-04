@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiInvalid, AiPaused, callJson, RM_PER_1K_TOKENS, type AiCall } from "@/lib/ilmu";
 import { aiStats } from "@/lib/aiCalls";
-import { processMessage, reportsProblem } from "@/lib/process";
+import { processMessage, reportsProblem, retryMessage } from "@/lib/process";
 import { undo } from "@/lib/undo";
 import { COMPLAINT_REPLY, DRAFT_FALLBACK, setShopStatus, SHOP_CLOSED_REPLY, SHOP_FULL_REPLY, similarReplies } from "@/lib/orders";
 import { ProcessResult } from "@/lib/schemas";
@@ -210,6 +210,24 @@ describe("processMessage", () => {
     expect(res).toMatchObject({ status: "ai_paused", ai: null, order_id: null, review_reason: "rate_limit" });
     expect(await one(`select status, text from messages where id = $1`, [res.message_id]))
       .toEqual({ status: "ai_paused", text: fx("new-order.json").message.text });
+  });
+
+  it("retry: a paused message, retried after credit is back, is processed with one messages row (#158)", async () => {
+    const f = fx("new-order.json");
+    vi.mocked(callJson).mockRejectedValueOnce(new AiPaused("no_credit"));
+    const paused = await processMessage(KUIH, f.message, db);
+    expect(paused.status).toBe("ai_paused");
+    const count = async () => Number((await one<{ n: number }>(`select count(*)::int as n from messages where direction = 'in'`))!.n);
+    const before = await count();
+
+    expect(await retryMessage(db, AYU, paused.message_id)).toBeNull(); // another shop's message: untouched
+    vi.mocked(callJson).mockResolvedValueOnce(f.ai);
+    const res = ProcessResult.parse(await retryMessage(db, KUIH, paused.message_id));
+    expect(res).toMatchObject({ message_id: paused.message_id, status: "processed" });
+    expect(res.order_id).not.toBeNull();
+    expect(await retryMessage(db, KUIH, paused.message_id)).toBeNull(); // no longer paused: no second run
+    expect(await count()).toBe(before);
+    expect(await one(`select count(*)::int as n from messages where text = $1 and direction = 'in'`, [f.message.text])).toEqual({ n: 1 });
   });
 
   it("invalid AI JSON: needs a look", async () => {

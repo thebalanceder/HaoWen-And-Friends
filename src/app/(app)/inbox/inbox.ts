@@ -1,6 +1,6 @@
 // P06 Inbox data layer. Plain functions over a Db so tests run on PGlite; actions.ts wires in serverDb().
 import { splitPaste } from "@/lib/paste";
-import { processMessage } from "@/lib/process";
+import { processMessage, retryMessage } from "@/lib/process";
 import type { Db } from "@/lib/orders";
 import { Label, NormalizedMessage, type Channel, type MessageStatus } from "@/lib/schemas";
 
@@ -52,7 +52,18 @@ export function toNormalized(text: string, fromWho: string | undefined, now: Dat
 
 type Process = (shopId: string, m: NormalizedMessage, db: Db) => Promise<unknown>;
 
-/** Process pasted messages: one customer's lines in order (an order before its change), customers side by side. */
+/** The oldest stored `ai_paused` message with the same sender, text and image (#158): pasting it again is "try again". */
+async function pausedTwin(db: Db, shopId: string, m: NormalizedMessage): Promise<string | undefined> {
+  const { rows } = await db.query<{ id: string }>(`
+    select m.id from messages m join customers c on c.id = m.customer_id
+    where m.shop_id = $1 and m.direction = 'in' and m.status = 'ai_paused' and c.channel = $2 and c.channel_ref = $3
+      and m.text is not distinct from $4 and m.image_path is not distinct from $5
+    order by m.sent_at limit 1`, [shopId, m.channel, m.sender ?? "unknown", m.text ?? null, m.image ?? null]);
+  return rows[0]?.id;
+}
+
+/** Process pasted messages: one customer's lines in order (an order before its change), customers side by side.
+ *  A line that matches a paused message re-runs that message instead of saving a second row. */
 export async function ingest(db: Db, shopId: string, messages: NormalizedMessage[], process: Process = processMessage) {
   const bySender = new Map<string, NormalizedMessage[]>();
   for (const m of messages) bySender.set(m.sender ?? "", [...(bySender.get(m.sender ?? "") ?? []), m]);
@@ -61,7 +72,8 @@ export async function ingest(db: Db, shopId: string, messages: NormalizedMessage
   await Promise.all([...bySender.values()].map(async (list) => {
     for (const m of list) {
       try {
-        const r = (await process(shopId, m, db)) as { status?: unknown; review_reason?: unknown } | undefined;
+        const twin = await pausedTwin(db, shopId, m);
+        const r = (twin ? await retryMessage(db, shopId, twin) : await process(shopId, m, db)) as { status?: unknown; review_reason?: unknown } | undefined;
         if (r?.status === "ai_paused") {
           paused++;
           if (r.review_reason === "no_credit") noCredit++;
