@@ -203,7 +203,7 @@ const dict = {
   "shell.status.open": { ms: "Buka", en: "Open" },
   "shell.status.full": { ms: "Penuh malam ini", en: "Full tonight" },
   "shell.status.closed": { ms: "Tutup", en: "Closed" },
-  "shell.status.note": { ms: "Pelanggan nampak status ini sebelum tempah.", en: "Customers see this status before they order." },
+  "shell.status.note": { ms: "Hanya untuk anda buat masa ini.", en: "Only you see this for now." },
   "shell.home": { ms: "Laman utama", en: "Home" },
   "shell.demo": { ms: "Cuba demo", en: "Try the demo" },
 } as const satisfies Record<string, Record<Lang, string>>;
