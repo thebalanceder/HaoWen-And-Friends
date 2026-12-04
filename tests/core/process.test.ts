@@ -8,7 +8,7 @@ import { AiInvalid, AiPaused, callJson, RM_PER_1K_TOKENS, type AiCall } from "@/
 import { aiStats } from "@/lib/aiCalls";
 import { processMessage, reportsProblem } from "@/lib/process";
 import { undo } from "@/lib/undo";
-import { COMPLAINT_REPLY, DRAFT_FALLBACK, similarReplies } from "@/lib/orders";
+import { COMPLAINT_REPLY, DRAFT_FALLBACK, setShopStatus, SHOP_CLOSED_REPLY, SHOP_FULL_REPLY, similarReplies } from "@/lib/orders";
 import { ProcessResult } from "@/lib/schemas";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
@@ -147,6 +147,55 @@ describe("processMessage", () => {
     expect(res).toMatchObject({ status: "needs_review", review_reason: "no_pickup" });
     expect(await one(`select pickup_at, status from orders where id = $1`, [res.order_id])).toEqual({ pickup_at: null, status: "open" });
     expect(await one(`select count(*)::int as n from messages where reply_to = $1`, [res.message_id])).toEqual({ n: 0 });
+  });
+
+  describe("shop status (#140)", () => {
+    const day = (plus: number) => new Date(Date.now() + 8 * 3600_000 + plus * 86400_000).toISOString().slice(0, 10);
+    /** new-order.json with the pickup moved to today + `plus` days (null = no day given). */
+    async function order(status: string, plus: number | null) {
+      await db.query(`update shops set status = $2 where id = $1`, [KUIH, status]);
+      const f = fx("new-order.json");
+      vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, pickup: plus === null ? null : `${day(plus)}T18:00:00+08:00` });
+      return ProcessResult.parse(await processMessage(KUIH, f.message, db));
+    }
+    const draftOf = async (id: string | null) =>
+      (await one<{ text: string }>(`select text from messages where reply_to = $1`, [id]))?.text;
+
+    it("full: no order for today (or no day), fixed sorry draft for the seller", async () => {
+      const before = await one(`select count(*)::int as n from orders`);
+      for (const plus of [0, null]) {
+        const res = await order("full", plus);
+        expect(res).toMatchObject({ status: "needs_review", order_id: null, review_reason: "shop_full" });
+        expect(await draftOf(res.message_id)).toBe(SHOP_FULL_REPLY);
+      }
+      expect(await one(`select count(*)::int as n from orders`)).toEqual(before);
+    });
+
+    it("full tonight still takes an order for tomorrow", async () =>
+      expect(await order("full", 1)).toMatchObject({ status: "processed", review_reason: null }));
+
+    it("closed: no order from today on, fixed closed draft", async () => {
+      const res = await order("closed", 3);
+      expect(res).toMatchObject({ status: "needs_review", order_id: null, review_reason: "shop_closed" });
+      expect(await draftOf(res.message_id)).toBe(SHOP_CLOSED_REPLY);
+    });
+
+    it("an old imported order (pickup in the past) is kept even when closed", async () =>
+      expect((await order("closed", -2)).order_id).not.toBeNull());
+
+    it("the prompt tells the model the status", async () => {
+      await order("closed", 1);
+      expect(vi.mocked(callJson).mock.calls[0][0]).toContain("Shop status: closed");
+    });
+
+    it("setShopStatus: owner only, and only open | full | closed", async () => {
+      const owner = "b0000000-0000-4000-8000-0000000000aa";
+      await db.query(`update shops set owner_user_id = $2 where id = $1`, [KUIH, owner]);
+      expect(await setShopStatus(db, "b0000000-0000-4000-8000-0000000000bb", KUIH, "closed")).toBe(false);
+      expect(await setShopStatus(db, owner, KUIH, "full")).toBe(true);
+      expect(await one(`select status from shops where id = $1`, [KUIH])).toEqual({ status: "full" });
+      await expect(setShopStatus(db, owner, KUIH, "busy" as never)).rejects.toThrow();
+    });
   });
 
   it("low confidence: needs a look, nothing written", async () => {

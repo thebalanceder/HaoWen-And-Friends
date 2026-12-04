@@ -12,6 +12,7 @@ create table shops (
   language text not null default 'ms',      -- ms | en (UI labels)
   tone_examples text[] not null default '{}',
   facts text[] not null default '{}',       -- short seller facts for drafts: pickup place, halal, payment, min order (P28)
+  status text not null default 'open' check (status in ('open','full','closed')), -- Buka / Penuh malam ini / Tutup (#140)
   unanswered_hours int not null default 3,
   lead_time_days int not null default 1,
   telegram_enabled boolean not null default false,
