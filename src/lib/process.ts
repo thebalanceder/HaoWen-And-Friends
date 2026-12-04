@@ -83,7 +83,22 @@ async function buildPrompt(q: Query, shopId: string, customerId: string, m: Norm
 export async function processMessage(shopId: string, msg: NormalizedMessage, db: Db = noDb()): Promise<ProcessResult> {
   const m = NormalizedMessage.parse(msg);
   const { customerId, messageId } = await saveIncoming(db, shopId, m);
+  return readMessage(db, shopId, customerId, messageId, m);
+}
 
+/** Re-run the AI step on a stored `ai_paused` message of this shop (#158): no new row. Null when it isn't one.
+ *  The claim (paused -> new) is one update, so two taps can't both run it. */
+export async function retryMessage(db: Db, shopId: string, messageId: string): Promise<ProcessResult | null> {
+  const { rows } = await db.query<{ customer_id: string; channel: NormalizedMessage["channel"]; text: string | null; image_path: string | null; sent_at: string | Date }>(`
+    update messages set status = 'new' where id::text = $1 and shop_id = $2 and direction = 'in' and status = 'ai_paused'
+    returning customer_id, channel, text, image_path, sent_at`, [messageId, shopId]);
+  const r = rows[0];
+  if (!r) return null;
+  const m = NormalizedMessage.parse({ channel: r.channel, text: r.text ?? undefined, image: r.image_path ?? undefined, sent_at: new Date(r.sent_at).toISOString() });
+  return readMessage(db, shopId, r.customer_id, messageId, m);
+}
+
+async function readMessage(db: Db, shopId: string, customerId: string, messageId: string, m: NormalizedMessage): Promise<ProcessResult> {
   let ai: AiResult;
   try {
     ai = await loggedCall(db, shopId, messageId, await buildPrompt(db, shopId, customerId, m), AiResult, m.image ? [m.image] : []);
