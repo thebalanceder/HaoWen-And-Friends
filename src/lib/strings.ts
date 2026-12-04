@@ -117,6 +117,10 @@ const dict = {
   "paste.empty": { ms: "Tiada mesej untuk ditampal.", en: "Nothing to paste." },
   "paste.needs_sender": { ms: "Pilih daripada siapa dulu.", en: "Pick who it's from first." },
   "paste.error": { ms: "Tak dapat simpan. Cuba lagi.", en: "Couldn't save. Try again." },
+  "csv.label": { ms: "Muat naik CSV (Google Form)", en: "Upload CSV (Google Form)" },
+  "csv.hint": { ms: "Helaian jawapan: Fail > Muat turun > CSV. Baris yang sudah diimport dilangkau.", en: "Responses sheet: File > Download > CSV. Rows already imported are skipped." },
+  "csv.skipped": { ms: "sudah ada, dilangkau.", en: "already in, skipped." },
+  "csv.empty": { ms: "Tiada baris pesanan dalam fail ini.", en: "No order rows in this file." },
 
   // inbox: messages
   "inbox.label_by_you": { ms: "Label anda", en: "Your label" },
@@ -144,6 +148,7 @@ const dict = {
   "channel.export": { ms: "Eksport chat", en: "Chat export" },
   "channel.simulator": { ms: "Simulator (demo)", en: "Simulator (demo)" },
   "channel.telegram": { ms: "Telegram", en: "Telegram" },
+  "channel.form": { ms: "Google Form", en: "Google Form" },
   "state.orders_error_hint": { ms: "Semak internet, kemudian cuba lagi.", en: "Check your internet, then try again." },
 
   // tonight (P07)
@@ -159,6 +164,8 @@ const dict = {
   "reply.discarded": { ms: "Draf dibuang.", en: "Draft discarded." },
   "reply.gone": { ms: "Draf ini dah diurus. Muat semula.", en: "This draft was already handled. Reload." },
   "reply.empty": { ms: "Balasan kosong. Tulis sesuatu dulu.", en: "The reply is empty. Write something first." },
+  "reply.telegram_sent": { ms: "Dihantar kepada pelanggan di Telegram.", en: "Sent to the customer on Telegram." },
+  "reply.send_failed": { ms: "Tak dapat hantar di Telegram. Draf belum dihantar; cuba lagi.", en: "Couldn't send on Telegram. The draft is not sent yet; try again." },
   "tonight.replying_to": { ms: "Balas:", en: "Replying to:" },
   "tonight.look": { ms: "Perlu semak", en: "Needs a look" },
   "tonight.look_empty": { ms: "Semua mesej dah beres.", en: "Every message is sorted." },
@@ -177,6 +184,7 @@ const dict = {
   "plan.empty": { ms: "Tiada tempahan untuk diambil pada hari itu.", en: "No pickups on that day." },
   "plan.buy_empty": { ms: "Bahan dalam pantri dah cukup.", en: "The pantry has enough." },
   "plan.no_pickup": { ms: "tempahan tiada tarikh ambil dan tak dikira.", en: "orders have no pickup date and are left out." },
+  "plan.pending_review": { ms: "tempahan menunggu semakan dan belum dikira.", en: "orders are waiting for review and are not counted yet." },
   "reason.ambiguous_order": { ms: "Ada lebih dari satu tempahan. Pilih yang betul.", en: "More than one order fits. Pick the right one." },
   "reason.no_open_order": { ms: "Tiada tempahan aktif untuk diubah.", en: "No open order to change." },
   "reason.unknown_item": { ms: "Barang ini tiada dalam menu.", en: "This item isn't on the menu." },

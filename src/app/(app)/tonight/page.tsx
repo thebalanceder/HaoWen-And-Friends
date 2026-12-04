@@ -203,6 +203,12 @@ function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToda
               <span><b className="tabular-nums">{plan.no_pickup_order_ids.length}</b> {s("plan.no_pickup")}</span>
             </p>
           ) : null}
+          {plan.pending_review > 0 ? (
+            <p role="status" className="mt-2 flex items-start gap-2 border-t border-hairline pt-3 text-sm">
+              <Icon name="eye" className="mt-0.5 size-4 shrink-0 text-look" />
+              <span><b className="tabular-nums">{plan.pending_review}</b> {s("plan.pending_review")}</span>
+            </p>
+          ) : null}
         </div>
       </section>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-1 sm:gap-3">
@@ -250,7 +256,7 @@ function ApproveCard({ item, lang }: { item: ApproveItem; lang: Lang }) {
       ) : null}
     </>
   );
-  return <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} lang={lang} head={head} />;
+  return <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} telegram={item.telegram} lang={lang} head={head} />;
 }
 
 function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: string }) {

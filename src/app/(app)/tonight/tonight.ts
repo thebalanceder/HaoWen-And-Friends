@@ -2,7 +2,7 @@
 // The plan maths is B1's buildPlan (src/lib/plan.ts); this file only reads the rows it needs.
 import { tomorrowMY } from "@/lib/demo";
 import type { Db, Query } from "@/lib/orders";
-import { buildPlan, type PlanData } from "@/lib/plan";
+import { buildPlan, ORDER_IN_REVIEW, type PlanData } from "@/lib/plan";
 import { loadDrafts, type Draft } from "@/lib/replies";
 import { AiResult, type Channel, type PlanResult } from "@/lib/schemas";
 import { b1Fixes, runFix, type FixResult, type OrderFixes } from "../orders/fix";
@@ -19,8 +19,9 @@ export async function loadPlanData(q: Query, shopId: string): Promise<PlanData> 
     q.query<PlanData["recipe_lines"][number]>(`
       select r.item_id, r.ingredient_id, r.qty_per_unit from recipe_lines r join items i on i.id = r.item_id
       where i.shop_id = $1`, [shopId]),
-    q.query<{ id: string; status: string; pay_status: string; pickup_at: string | Date | null }>(
-      `select id, status, pay_status, pickup_at from orders where shop_id = $1 and status <> 'cancelled'`, [shopId]),
+    q.query<{ id: string; status: string; pay_status: string; pickup_at: string | Date | null; review: boolean }>(
+      `select o.id, o.status, o.pay_status, o.pickup_at, ${ORDER_IN_REVIEW} as review
+       from orders o where o.shop_id = $1 and o.status <> 'cancelled'`, [shopId]),
     q.query<{ order_id: string; item_id: string; qty: number; unit_price: string | number }>(`
       select l.order_id, l.item_id, l.qty, l.unit_price from order_lines l join orders o on o.id = l.order_id
       where o.shop_id = $1 and o.status <> 'cancelled'`, [shopId]),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectAiBanner, formatApiError, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY } from "@/lib/demo";
+import { detectAiBanner, formatApiError, isStaleCopy, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY, withDraftText } from "@/lib/demo";
 import { NormalizedMessage } from "@/lib/schemas";
 
 const now = new Date("2026-12-02T15:30:00Z"); // 23:30 in Malaysia
@@ -37,6 +37,23 @@ describe("demo helpers", () => {
   });
 });
 
+describe("stale demo copy", () => {
+  // now = 23:30 on 2 Dec in MY; expires_at = clone time + 24 h
+  it("is fresh when cloned earlier today in Malaysia", () => {
+    expect(isStaleCopy("2026-12-03T00:30:00Z", now)).toBe(false); // cloned 08:30 on 2 Dec MY
+  });
+  it("is stale when cloned yesterday in Malaysia, even under 24 h ago", () => {
+    expect(isStaleCopy("2026-12-02T15:00:00Z", now)).toBe(true); // cloned 23:00 on 1 Dec MY
+  });
+  it("uses the Malaysia day, not the UTC day", () => {
+    // cloned 2 Dec 15:30Z = 23:30 on 2 Dec MY; at 3 Dec 00:30 MY (still 2 Dec UTC) it is stale
+    expect(isStaleCopy("2026-12-03T15:30:00Z", new Date("2026-12-02T16:30:00Z"))).toBe(true);
+  });
+  it("treats a missing expiry as fresh", () => {
+    expect(isStaleCopy(null, now)).toBe(false);
+  });
+});
+
 describe("P21 error copy & AI banner helpers", () => {
   it("maps 402 and no_credit to clear out-of-credit copy in EN and BM", () => {
     expect(formatApiError(402, {}, "en")).toMatch(/AI credit used up/i);
@@ -70,5 +87,17 @@ describe("P21 error copy & AI banner helpers", () => {
         { status: "ai_paused", ai_json: { reason: "no_credit" } },
       ]),
     ).toBe("no_credit");
+  });
+});
+
+describe("withDraftText: demo drafts show the app's draft text", () => {
+  it("swaps a waiting draft's raw text for the DB-filled one and leaves other rows alone", () => {
+    const rows = [
+      { id: "in1", direction: "in", text: "Kak nak 3 kotak kuih lapis untuk esok petang ye" },
+      { id: "d1", direction: "out", text: "Baik kak, dah catat ye" },
+    ];
+    const filled = "Baik kak, dah catat ye\n3 × Kuih lapis (kotak) = RM30.00\nJumlah RM30.00 · Ambil Sab, 6 Dis, 4:00 PTG";
+    expect(withDraftText(rows, [{ id: "d1", text: filled }])).toEqual([rows[0], { ...rows[1], text: filled }]);
+    expect(withDraftText(rows, [])).toEqual(rows);
   });
 });

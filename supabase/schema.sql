@@ -54,7 +54,7 @@ create table customers (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid not null references shops(id) on delete cascade,
   display_name text not null,
-  channel text not null check (channel in ('paste','screenshot','export','simulator','telegram')),
+  channel text not null check (channel in ('paste','screenshot','export','simulator','telegram','form')),
   phone text,                               -- for wa.me links, nullable
   channel_ref text,                         -- telegram chat.id, or the name in a chat export
   created_at timestamptz not null default now(),
@@ -66,7 +66,7 @@ create table messages (
   shop_id uuid not null references shops(id) on delete cascade,
   customer_id uuid not null references customers(id) on delete cascade,
   direction text not null check (direction in ('in','out')),
-  channel text not null check (channel in ('paste','screenshot','export','simulator','telegram')),
+  channel text not null check (channel in ('paste','screenshot','export','simulator','telegram','form')),
   text text,
   image_path text,                          -- Supabase Storage path (slips, photos)
   sent_at timestamptz not null,             -- time on the customer's side

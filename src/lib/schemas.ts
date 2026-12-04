@@ -5,7 +5,7 @@ const id = z.string().min(1);
 const isoTime = z.string().datetime({ offset: true });
 const money = z.number().nonnegative(); // RM, 2 dp in the DB
 
-export const Channel = z.enum(["paste", "screenshot", "export", "simulator", "telegram"]);
+export const Channel = z.enum(["paste", "screenshot", "export", "simulator", "telegram", "form"]);
 export type Channel = z.infer<typeof Channel>;
 
 export const Label = z.enum(["order", "change", "cancel", "payment", "question", "complaint", "other"]);
@@ -23,7 +23,7 @@ export const MessageStatus = z.enum([
 ]);
 export type MessageStatus = z.infer<typeof MessageStatus>;
 
-/** What every input adapter (paste, screenshot, export, simulator, telegram) hands to processMessage. */
+/** What every input adapter (paste, screenshot, export, simulator, telegram, form) hands to processMessage. */
 export const NormalizedMessage = z
   .object({
     sender: z.string().min(1).optional(),
@@ -138,5 +138,6 @@ export const PlanResult = z.object({
   previous_profit: z.number().nullable(), // same window one week earlier; null = no orders then
   order_count: z.number().int().nonnegative(),
   unpaid_count: z.number().int().nonnegative(), // pay_status unpaid or check
+  pending_review: z.number().int().nonnegative(), // orders in the window left out until the seller reviews them
 });
 export type PlanResult = z.infer<typeof PlanResult>;

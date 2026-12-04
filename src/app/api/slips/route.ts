@@ -2,6 +2,7 @@
 // The matcher only returns matched | mismatch | duplicate | unmatched; an unreadable slip goes back for a look.
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { formatApiError } from "@/lib/demo";
 import { AiInvalid, AiPaused } from "@/lib/ilmu";
 import { matchPayment, readSlip, slipHash } from "@/lib/payments";
 import { serverDb } from "@/lib/serverDb";
@@ -18,6 +19,8 @@ const Body = z.object({
 });
 
 export const maxDuration = 60;
+
+const UNREADABLE = "Couldn't read this slip. Type the amount in by hand, or try a clearer photo.";
 
 export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
@@ -41,15 +44,19 @@ export async function POST(req: Request) {
     try {
       const slip = await readSlip(body.image);
       if (!slip.clear || slip.amount === null)
-        return NextResponse.json({ result: "needs_review", reason: "unreadable_slip" }, { status: 422 });
+        return NextResponse.json({ result: "needs_review", reason: "unreadable_slip", error: UNREADABLE }, { status: 422 });
       amount = slip.amount;
       reference = slip.reference;
       paidOn = slip.paid_on;
     } catch (e) {
-      if (!(e instanceof AiPaused || e instanceof AiInvalid)) throw e;
+      if (e instanceof AiInvalid)
+        return NextResponse.json({ result: "needs_review", reason: "invalid_ai_output", error: UNREADABLE }, { status: 422 });
+      if (!(e instanceof AiPaused)) throw e;
+      // 402 out of credit, 503 rate limit / timeout: the client tells them apart without parsing reason
+      const status = e.reason === "no_credit" ? 402 : 503;
       return NextResponse.json(
-        { result: e instanceof AiPaused ? "ai_paused" : "needs_review", reason: e instanceof AiPaused ? e.reason : "invalid_ai_output" },
-        { status: e instanceof AiPaused ? 503 : 422 },
+        { result: "ai_paused", reason: e.reason, error: formatApiError(status, { code: e.reason }) },
+        { status },
       );
     }
   }

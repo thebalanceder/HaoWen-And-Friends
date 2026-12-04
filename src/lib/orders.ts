@@ -210,6 +210,20 @@ export async function similarReplies(q: Query, shopId: string, text: string, k =
   return "transaction" in q ? (q as Db).transaction(run) : run(q); // inside a caller's transaction the setting lasts until it ends
 }
 
+/** Drop messages already stored with the same channel, sender, text and sent time: re-importing a file adds nothing. */
+export async function unseen(q: Query, shopId: string, messages: NormalizedMessage[]): Promise<NormalizedMessage[]> {
+  const out: NormalizedMessage[] = [];
+  for (const m of messages) {
+    const { rows } = await q.query(`
+      select 1 from messages m join customers c on c.id = m.customer_id
+      where m.shop_id = $1 and m.direction = 'in' and m.channel = $2 and c.channel_ref = $3
+        and m.text is not distinct from $4 and m.sent_at = $5 limit 1`,
+      [shopId, m.channel, m.sender ?? "unknown", m.text ?? null, m.sent_at]);
+    if (rows.length === 0) out.push(m);
+  }
+  return out;
+}
+
 /** Resolve (or create) the customer and store the incoming message as `new`. */
 export async function saveIncoming(q: Query, shopId: string, m: NormalizedMessage) {
   const ref = m.sender ?? "unknown"; // shortcut: sender-less messages share one customer; adapters should always set sender

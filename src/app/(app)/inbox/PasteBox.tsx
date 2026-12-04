@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { splitPaste } from "@/lib/paste";
 import { t, type Lang, type StringKey } from "@/lib/strings";
+import type { CsvImportResult } from "@/app/api/import/csv/route";
 import { pasteMessages, type PasteResult } from "./actions";
 
 const field =
@@ -18,11 +19,31 @@ const field =
 export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[]; onDone?: () => void }) {
   const s = (k: StringKey) => t(lang, k);
   const router = useRouter();
-  const ids = { text: useId(), who: useId(), hint: useId() };
+  const ids = { text: useId(), who: useId(), hint: useId(), csv: useId(), csvHint: useId() };
   const [text, setText] = useState("");
   const [who, setWho] = useState("");
   const [result, setResult] = useState<PasteResult | null>(null);
   const [pending, start] = useTransition();
+  const [csvNote, setCsvNote] = useState("");
+
+  // Google Form CSV: read the file here, import on the server; the result shows in the same status line
+  const upload = (file: File) =>
+    start(async () => {
+      setResult(null);
+      let r: CsvImportResult;
+      try {
+        const res = await fetch("/api/import/csv", {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ csv: await file.text() }),
+        });
+        r = await res.json();
+      } catch (e) {
+        console.error("csv: request failed", e);
+        r = { ok: false, error: "save_failed" };
+      }
+      if (r.ok) router.refresh();
+      setCsvNote(!r.ok ? s(r.error === "empty" ? "csv.empty" : "paste.error")
+        : [message(r, s), r.skipped ? `${r.skipped} ${s("csv.skipped")}` : ""].filter(Boolean).join(" "));
+    });
 
   const parts = useMemo(() => splitPaste(text), [text]);
   const needsWho = parts.some((p) => !p.sender);
@@ -88,6 +109,7 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
         onChange={(e) => {
           setText(e.target.value);
           setResult(null);
+          setCsvNote("");
         }}
         className={`${field} min-h-32 resize-y py-2`}
       />
@@ -136,8 +158,26 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
         {s("action.paste")}
       </Button>
 
+      <div className="grid gap-1 border-t border-hairline pt-3">
+        <label htmlFor={ids.csv} className="font-semibold">{s("csv.label")}</label>
+        <p id={ids.csvHint} className="text-sm text-muted">{s("csv.hint")}</p>
+        <input
+          id={ids.csv}
+          type="file"
+          accept=".csv,text/csv"
+          aria-describedby={ids.csvHint}
+          disabled={pending}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = ""; // the same file can be picked again
+            if (f) upload(f);
+          }}
+          className="min-h-11 cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border file:border-muted file:bg-surface file:px-4 file:font-semibold file:text-text"
+        />
+      </div>
+
       <p role="status" className="text-sm empty:hidden">
-        {result && !failed ? message(result, s) : ""}
+        {result && !failed ? message(result, s) : csvNote}
       </p>
     </form>
   );

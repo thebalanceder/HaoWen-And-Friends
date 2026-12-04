@@ -8,10 +8,10 @@ import { waLink } from "@/lib/replies";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { approveDraftAction, discardDraftAction, type ReplyActionResult } from "./actions";
 
-/** One draft card: Approve (copy + open WhatsApp to this customer), Edit, Discard. Nothing is sent without this tap.
+/** One draft card: Approve (Telegram: send through the bot; else copy + open WhatsApp), Edit, Discard. Nothing is sent without this tap.
  *  `head` is the customer and the message it answers. With focus in the card, A / E / D press the three buttons. */
-export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: {
-  id: string; text: string; phone: string | null; simulated: boolean; lang: Lang; head?: ReactNode;
+export function DraftReply({ id, text: drafted, phone, simulated, telegram, lang, head }: {
+  id: string; text: string; phone: string | null; simulated: boolean; telegram: boolean; lang: Lang; head?: ReactNode;
 }) {
   const s = (k: StringKey) => t(lang, k);
   const editId = useId();
@@ -21,8 +21,8 @@ export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: 
   const [doing, setDoing] = useState<"approve" | "discard" | null>(null);
   const [result, setResult] = useState<ReplyActionResult | null>(null);
 
-  // the simulator has no WhatsApp: its reply shows on the demo phone
-  const wa = simulated ? null : waLink(phone, text.trim());
+  // the simulator has no WhatsApp: its reply shows on the demo phone; Telegram replies go through the bot
+  const wa = simulated || telegram ? null : waLink(phone, text.trim());
   const settled = result?.ok ? doing : null;
 
   const approve = (e: MouseEvent) => {
@@ -32,7 +32,7 @@ export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: 
       return;
     }
     // copy inside the tap (browsers only allow it there); the wa.me link opens on its own as the tap's default
-    navigator.clipboard?.writeText(text.trim()).catch(() => {});
+    if (!telegram) navigator.clipboard?.writeText(text.trim()).catch(() => {});
     setDoing("approve");
     start(async () => setResult(await approveDraftAction(id, text)));
   };
@@ -43,7 +43,7 @@ export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: 
 
   if (settled) {
     const note: StringKey = settled === "discard" ? "reply.discarded"
-      : simulated ? "reply.simulated" : wa ? "reply.copied" : "reply.no_phone";
+      : simulated ? "reply.simulated" : telegram ? "reply.telegram_sent" : wa ? "reply.copied" : "reply.no_phone";
     return (
       <Card>
         {head}
@@ -111,7 +111,7 @@ export function DraftReply({ id, text: drafted, phone, simulated, lang, head }: 
           </a>
         ) : (
           <Button block className="sm:w-auto" onClick={approve} loading={busy("approve")} disabled={pending} aria-keyshortcuts="A">
-            <Icon name={simulated ? "check" : "copy"} className="size-4" />
+            <Icon name={simulated || telegram ? "check" : "copy"} className="size-4" />
             {s("u3.approve_send")}
             <Kbd k="A" />
           </Button>

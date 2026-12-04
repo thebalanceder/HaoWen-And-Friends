@@ -1,6 +1,7 @@
 // P08 Draft replies. The AI writes the words; every price and date the customer sees is filled from the DB
 // at the moment the draft is shown, so a price edited in Settings shows in drafts already waiting.
 // Nothing here sends anything: approve only records that the seller sent it (copy + wa.me happen on her phone).
+// Telegram customers are the exception: approveReply in channels/telegram.ts sends through the bot.
 import type { Query } from "./orders";
 
 type Lang = "ms" | "en";
@@ -14,6 +15,7 @@ export type Draft = {
   text: string; // the draft with DB prices and dates filled in
   question: string | null; // the customer's message it answers
   simulated: boolean; // AGENTS.md rule 8: labelled in the UI
+  telegram: boolean; // Approve sends it through the bot
 };
 
 export type ReplyResult = { ok: true } | { ok: false; error: "gone" | "empty" };
@@ -93,9 +95,11 @@ function priceLines(question: string, items: PricedItem[], text: string): string
 export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
   const { rows } = await q.query<{
     id: string; customer_id: string; display_name: string; phone: string | null; text: string | null; channel: string;
+    customer_channel: string;
     created_at: string; reply_to: string | null; question: string | null; label: string | null;
   }>(`
-    select d.id, d.customer_id, c.display_name, c.phone, d.text, d.channel, d.created_at::text as created_at,
+    select d.id, d.customer_id, c.display_name, c.phone, d.text, d.channel, c.channel as customer_channel,
+           d.created_at::text as created_at,
            m.id as reply_to, m.text as question, m.label
     from messages d join customers c on c.id = d.customer_id left join messages m on m.id = d.reply_to
     where d.shop_id = $1 and d.direction = 'out' and d.status = 'draft'
@@ -118,7 +122,7 @@ export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
     }
     return {
       id: r.id, customerId: r.customer_id, customer: r.display_name, phone: r.phone, text, question: r.question,
-      simulated: r.channel === "simulator",
+      simulated: r.channel === "simulator", telegram: r.customer_channel === "telegram",
     };
   }));
 }

@@ -18,6 +18,24 @@ export const SAMPLE_CHATS: Record<string, string> = {
   ].join("\n"),
 };
 
+/** A Google Form responses sheet as the seller would download it, per seed shop name. Pickups are "esok". */
+export const SAMPLE_FORM_CSV: Record<string, string> = {
+  "Kuih Kak Ani": [
+    "Cap masa,Nama,No. telefon,Pesanan,Tarikh ambil,Cara bayar,Nota",
+    "4/12/2026 20:05:11,Farah,0123344556,Seri muka 2 kotak,Esok petang,COD,",
+    '4/12/2026 20:18:40,Hakim,0197788990,"Karipap 4 bungkus, kuih lapis 1 kotak",Esok pagi 9,Transfer,Karipap pedas sikit',
+    "4/12/2026 20:33:02,Jessica Tan,0162233445,Kuih lapis 2 kotak,Esok 5pm,Transfer,",
+    '4/12/2026 20:51:27,Pak Mat,0134455667,Seri muka 1 kotak,Esok,COD,"Saya datang lepas Asar, ""tunggu"" ya"',
+  ].join("\r\n"),
+  "Bundle Ayu": [
+    "Cap masa,Nama,No. telefon,Pesanan,Tarikh ambil,Cara bayar,Saiz / warna",
+    "4/12/2026 20:02:45,Amira,0112233445,Tudung sarung 1,Esok,COD,Hitam",
+    "4/12/2026 20:16:09,Syafiqah,0175566778,Kemeja putih 1,Esok petang,Transfer,L",
+    '4/12/2026 20:29:58,Nadia,0148899001,"Seluar slack 1 helai, tudung sarung 1",Esok 6pm,COD,"Seluar kelabu, tudung hitam"',
+    "4/12/2026 20:44:13,Liyana,0193344112,Bawal krim 2,Esok,Transfer,",
+  ].join("\r\n"),
+};
+
 /** The shop's sample chat as paste messages, one minute apart and ending a minute before `now`. */
 export function sampleMessages(shopName: string, now: Date): NormalizedMessage[] {
   const parts = splitPaste(SAMPLE_CHATS[shopName] ?? "");
@@ -38,6 +56,16 @@ export function simulatorMessage(text: string, now: Date): NormalizedMessage {
 /** Tomorrow's date in Malaysia (UTC+8, no DST) as YYYY-MM-DD: the day Tonight prepares for. */
 export function tomorrowMY(now: Date): string {
   return new Date(now.getTime() + 8 * 3600_000 + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Today's date in Malaysia (UTC+8) as YYYY-MM-DD. */
+const todayMY = (t: number) => new Date(t + 8 * 3600_000).toISOString().slice(0, 10);
+
+/** True when a demo copy was cloned before today in Malaysia: its seed orders are dated for the clone day, so Tonight is empty. */
+export function isStaleCopy(expiresAt: string | null, now: Date): boolean {
+  if (!expiresAt) return false;
+  // clone_demo_shop sets expires_at = clone time + 24 h
+  return todayMY(Date.parse(expiresAt) - 86_400_000) < todayMY(now.getTime());
 }
 
 export type ErrorLang = "ms" | "en";
@@ -100,4 +128,10 @@ export function detectAiBanner(
     paused = true;
   }
   return paused ? "ai_paused" : null;
+}
+
+/** Simulator chat rows with each waiting draft's text swapped for the app's version (DB prices, total, pickup). */
+export function withDraftText<M extends { id: string; text: string | null }>(rows: M[], drafts: { id: string; text: string }[]): M[] {
+  const text = new Map(drafts.map((d) => [d.id, d.text]));
+  return rows.map((m) => (text.has(m.id) ? { ...m, text: text.get(m.id)! } : m));
 }
