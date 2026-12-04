@@ -1,45 +1,65 @@
 "use server";
-// P13 login: email magic link through Supabase Auth. The link comes back to /login/callback.
-import { headers } from "next/headers";
+// P13 login: email + password through Supabase Auth. No email is sent ("Confirm email" is off in Supabase).
 import { redirect } from "next/navigation";
 import { userDb } from "@/lib/db";
-import { toEmail } from "./session";
+import { loginError, toCredentials, type LoginError } from "./session";
 
-export type LinkResult = { ok: true; email: string } | { ok: false; error: "bad_email" | "send_failed" };
+export type LoginResult = { ok: false; error: LoginError };
 
-/** This site's address as the browser sees it (localhost, a Vercel preview or the live URL). */
-async function origin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
-}
-
-/** Email the seller a sign-in link. Someone who built a shop in Setup without an email (an anonymous account)
- *  gets the email added to that same account, so the shop stays theirs. */
-export async function sendLink(input: string): Promise<LinkResult> {
-  const email = toEmail(input);
-  if (!email) return { ok: false, error: "bad_email" };
+/** Sign in to an existing account. Success → Tonight (currentShopId sends a shopless account on to Setup). */
+export async function signIn(email: string, password: string): Promise<LoginResult> {
+  const c = toCredentials(email, password);
+  if (!c.ok) return c;
   try {
     const db = await userDb();
-    const emailRedirectTo = `${await origin()}/login/callback`;
+    const { error } = await db.auth.signInWithPassword({ email: c.email, password: c.password });
+    if (error) {
+      if (error.code !== "invalid_credentials") console.error("login: sign in failed", error.code, error.message);
+      return { ok: false, error: loginError(error.code) };
+    }
+  } catch (e) {
+    console.error("login: sign in failed", e);
+    return { ok: false, error: "failed" };
+  }
+  redirect("/tonight");
+}
+
+/** Make a new account. Someone who built a shop in Setup without an account (an anonymous user) gets the email and
+ *  password added to that same account, so the shop stays theirs. */
+export async function createAccount(email: string, password: string): Promise<LoginResult> {
+  const c = toCredentials(email, password);
+  if (!c.ok) return c;
+  try {
+    const db = await userDb();
     const { data: { user } } = await db.auth.getUser();
     if (user?.is_anonymous) {
-      const { error } = await db.auth.updateUser({ email }, { emailRedirectTo });
-      if (!error) return { ok: true, email };
-      // the email already has an account: sign in to that one instead
-      console.warn("login: could not add email to the anonymous account", error.message);
+      const { data, error } = await db.auth.updateUser({ email: c.email, password: c.password });
+      if (error) {
+        console.error("login: adding an email to the anonymous account failed", error.code, error.message);
+        return { ok: false, error: loginError(error.code) };
+      }
+      // "Confirm email" is off, so the email is set at once; if Supabase wants a confirmation, it shows here
+      if (data.user?.email !== c.email) {
+        console.error("login: Supabase is waiting for an email confirmation on the anonymous upgrade");
+        return { ok: false, error: "failed" };
+      }
+    } else {
+      const { data, error } = await db.auth.signUp({ email: c.email, password: c.password });
+      if (error) {
+        if (loginError(error.code) === "failed") console.error("login: sign up failed", error.code, error.message);
+        return { ok: false, error: loginError(error.code) };
+      }
+      if (!data.session) {
+        // "Confirm email" was turned back on, or the email is taken (Supabase hides which): nothing to sign in with
+        console.error("login: sign up returned no session");
+        return { ok: false, error: "email_used" };
+      }
     }
-    const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo, shouldCreateUser: true } });
-    if (error) {
-      console.error("login: sending the link failed", error.message);
-      return { ok: false, error: "send_failed" };
-    }
-    return { ok: true, email };
   } catch (e) {
-    console.error("login: sending the link failed", e);
-    return { ok: false, error: "send_failed" };
+    console.error("login: sign up failed", e);
+    return { ok: false, error: "failed" };
   }
+  redirect("/tonight");
 }
 
 export async function signOut(): Promise<never> {
