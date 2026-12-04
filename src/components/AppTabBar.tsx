@@ -3,11 +3,22 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { signOut } from "@/app/login/actions";
 import { t, type Lang, type StringKey } from "@/lib/strings";
+import { buttonClass } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { LangToggle } from "./LangToggle";
 import { SideNav } from "./SideNav";
 import { TabBar, type Tab } from "./TabBar";
+
+// P13: one sign-out, beside the language toggle (sidebar ≥1024, top bar below)
+function SignOut({ label }: { label: string }) {
+  return (
+    <form action={signOut}>
+      <button type="submit" className={`${buttonClass("quiet")} px-3 text-sm`}>{label}</button>
+    </form>
+  );
+}
 
 const tabFor = (path: string): Tab | null => {
   const first = path.split("/")[1];
@@ -116,7 +127,10 @@ export function AppShell({
         </div>
         <div className="grid gap-3 border-r border-t border-hairline bg-raised px-6 py-4">
           {outLinks}
-          <div className="justify-self-start"><LangToggle lang={lang} label={s("word.language")} /></div>
+          <div className="flex items-center gap-1 justify-self-start">
+            <LangToggle lang={lang} label={s("word.language")} />
+            <SignOut label={s("action.sign_out")} />
+          </div>
         </div>
       </div>
 
@@ -138,6 +152,7 @@ export function AppShell({
             {s("shell.demo")}
           </Link>
           <LangToggle lang={lang} label={s("word.language")} />
+          <SignOut label={s("action.sign_out")} />
         </header>
         {children}
         <div className="px-4 py-6 lg:hidden">{outLinks}</div>
