@@ -39,3 +39,65 @@ export function simulatorMessage(text: string, now: Date): NormalizedMessage {
 export function tomorrowMY(now: Date): string {
   return new Date(now.getTime() + 8 * 3600_000 + 86_400_000).toISOString().slice(0, 10);
 }
+
+export type ErrorLang = "ms" | "en";
+export type AiBannerKind = "no_credit" | "ai_paused" | null;
+
+export type ApiErrorBody = {
+  error?: string;
+  code?: string;
+  reason?: string;
+};
+
+/** Turn an API error status + JSON body into clear, actionable seller copy (402, ai_paused, bad input, network). */
+export function formatApiError(status: number, body: ApiErrorBody | null | undefined, lang: ErrorLang = "en"): string {
+  const code = body?.code ?? body?.reason ?? "";
+  if (status === 402 || code === "no_credit") {
+    return lang === "ms"
+      ? "Kredit AI sudah habis. Mesej dan tetapan anda masih disimpan — cuba lagi nanti."
+      : "AI credit used up. Your messages and edits are still saved — try again later.";
+  }
+  if (status === 429 || status === 503 || code === "ai_paused" || code === "rate_limit" || code === "timeout") {
+    return lang === "ms"
+      ? "AI berhenti sekejap. Mesej anda masih disimpan — cuba lagi sebentar lagi."
+      : "AI is temporarily paused. Your messages are still saved — try again in a moment.";
+  }
+  if (status === 400 || status === 422) {
+    if (body?.error && body.error.trim()) return body.error.trim();
+    return lang === "ms"
+      ? "Sila semak maklumat yang diisi dan cuba lagi."
+      : "Please check your input and try again.";
+  }
+  if (status === 401 || status === 403) {
+    return lang === "ms"
+      ? "Sesi tamat. Muat semula halaman dan cuba lagi."
+      : "Your session expired. Reload the page and try again.";
+  }
+  if (status === 404) {
+    return lang === "ms"
+      ? "Kedai tidak dijumpai. Cuba muat semula atau set semula demo."
+      : "Shop not found. Try reloading or resetting the demo.";
+  }
+  if (status === 0) {
+    return lang === "ms"
+      ? "Tiada sambungan internet. Semak rangkaian anda dan cuba lagi."
+      : "No internet connection. Check your connection and try again.";
+  }
+  return lang === "ms"
+    ? "Ada masalah sementara pada pelayan. Sila cuba lagi."
+    : "Something went wrong on our side. Please try again.";
+}
+
+/** Detect whether any message/result is paused due to 402 (no_credit) or transient ai_paused. */
+export function detectAiBanner(
+  items: ReadonlyArray<{ status?: string | null; review_reason?: string | null; ai_json?: { reason?: string | null } | null }>,
+): AiBannerKind {
+  let paused = false;
+  for (const item of items) {
+    if (item.status !== "ai_paused") continue;
+    const reason = item.review_reason ?? item.ai_json?.reason ?? null;
+    if (reason === "no_credit") return "no_credit";
+    paused = true;
+  }
+  return paused ? "ai_paused" : null;
+}

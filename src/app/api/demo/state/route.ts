@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const [shops, plan, inbox, phone, counted] = await Promise.all([
     myShops(db),
     dayPlan(db, shop.id, date),
-    db.from("messages").select("id, direction, channel, text, label, status, sent_at, customers(display_name)")
+    db.from("messages").select("id, direction, channel, text, label, status, sent_at, ai_json, customers(display_name)")
       .eq("shop_id", shop.id).eq("direction", "in").order("sent_at", { ascending: false }).limit(30),
     db.from("messages").select("id, direction, text, status, sent_at")
       .eq("shop_id", shop.id).eq("channel", "simulator").order("sent_at").limit(50),

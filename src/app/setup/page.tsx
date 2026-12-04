@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Icon } from "@/components/Icon";
+import { formatApiError, type ApiErrorBody } from "@/lib/demo";
 import {
   emptyDraft,
   isDraftReady,
@@ -20,7 +22,7 @@ const COPY = {
     title: "Sediakan kedai",
     subtitle: "Berbual sekejap — siap dalam 2 minit. Tiada apa disimpan sehingga anda tekan Simpan.",
     greeting:
-      "Hai! Jom sediakan kedai anda. Apa nama kedai anda, dan anda buat ikut tempahan atau jual stok sedia ada? Anda juga boleh ambil gambar senarai harga (📷).",
+      "Hai! Jom sediakan kedai anda. Apa nama kedai anda, dan anda buat ikut tempahan atau jual stok sedia ada? Anda juga boleh muat naik gambar senarai harga.",
     initialChips: ["Buat ikut tempahan", "Jual stok sedia ada"],
     placeholder: "Taip nama kedai, menu, harga, atau 3 contoh balasan anda…",
     photoLabel: "Gambar menu / senarai harga",
@@ -52,12 +54,20 @@ const COPY = {
     removeItem: "Buang item",
     doneEdit: "Siap",
     backHome: "Laman utama",
+    photoBadType: "Sila pilih fail gambar (JPG, PNG atau WebP).",
+    photoTooBig: "Gambar terlalu besar (had 5 MB). Cuba gambar yang lebih kecil.",
+    photoReadFail: "Tidak dapat membaca fail gambar. Cuba pilih semula.",
+    missingPrefix: "Lengkapkan dulu:",
+    missingName: "nama kedai",
+    missingType: "jenis perniagaan",
+    missingItems: "sekurang-kurangnya 1 item",
+    aiFallbackHint: "Anda masih boleh isi kad kedai di sebelah terus dan tekan Simpan.",
   },
   en: {
     title: "Set up your shop",
     subtitle: "Quick chat — ready in ~2 minutes. Nothing is saved until you tap Save.",
     greeting:
-      "Hi! Let's set up your shop. What's your shop name, and do you make to order or sell from stock? You can also snap a photo of your price list (📷).",
+      "Hi! Let's set up your shop. What's your shop name, and do you make to order or sell from stock? You can also upload a photo of your price list.",
     initialChips: ["Made to order", "Sell from stock"],
     placeholder: "Type shop name, items & prices, or 3 past replies…",
     photoLabel: "Snap menu / price list",
@@ -89,6 +99,14 @@ const COPY = {
     removeItem: "Remove item",
     doneEdit: "Done",
     backHome: "Home",
+    photoBadType: "Please choose an image file (JPG, PNG, or WebP).",
+    photoTooBig: "Photo is too large (max 5 MB). Try a smaller photo.",
+    photoReadFail: "Could not read that photo. Please try choosing it again.",
+    missingPrefix: "Still needed to save:",
+    missingName: "shop name",
+    missingType: "business type",
+    missingItems: "at least 1 item",
+    aiFallbackHint: "You can still fill in your shop card directly and tap Save.",
   },
 } as const;
 
@@ -149,26 +167,32 @@ export default function SetupPage() {
     setPendingImage(null);
 
     try {
-      const res = await fetch("/api/setup/chat", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          message: msgText,
-          image: img,
-          draft,
-          transcript: nextTranscript,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(json.error ?? `Request failed (${res.status})`);
+      let res: Response;
+      try {
+        res = await fetch("/api/setup/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            message: msgText,
+            image: img,
+            draft,
+            transcript: nextTranscript,
+          }),
+        });
+      } catch {
+        setError(`${formatApiError(0, null, lang)} ${c.aiFallbackHint}`);
+        return;
       }
-      const out = json as SetupAiOutput;
-      setDraft(out.draft);
-      setTranscript((t) => [...t, { role: "assistant", text: out.reply }]);
-      setQuickReplies(out.quick_replies ?? []);
-    } catch (e) {
-      setError((e as Error).message);
+      const json = (await res.json().catch(() => null)) as (SetupAiOutput & ApiErrorBody) | null;
+      if (!res.ok || !json) {
+        const msg = formatApiError(res.status, json, lang);
+        const suffix = res.status === 402 || res.status === 503 || res.status === 429 ? ` ${c.aiFallbackHint}` : "";
+        setError(`${msg}${suffix}`);
+        return;
+      }
+      setDraft(json.draft);
+      setTranscript((t) => [...t, { role: "assistant", text: json.reply }]);
+      setQuickReplies(json.quick_replies ?? []);
     } finally {
       setBusy(false);
     }
@@ -177,11 +201,19 @@ export default function SetupPage() {
   const handlePhoto = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
+    if (!file.type.startsWith("image/")) {
+      setError(c.photoBadType);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError(c.photoTooBig);
+      return;
+    }
     try {
       const dataUrl = await readFileAsDataUrl(file);
       setPendingImage({ dataUrl, name: file.name });
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError(c.photoReadFail);
     }
   };
 
@@ -191,16 +223,23 @@ export default function SetupPage() {
     setError(null);
     try {
       const config = toShopConfig(draft);
-      const res = await fetch("/api/setup/save", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ draft: config, transcript }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? `Save failed (${res.status})`);
+      let res: Response;
+      try {
+        res = await fetch("/api/setup/save", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ draft: config, transcript }),
+        });
+      } catch {
+        setError(formatApiError(0, null, lang));
+        return;
+      }
+      const json = (await res.json().catch(() => null)) as ({ shopId?: string } & ApiErrorBody) | null;
+      if (!res.ok || !json?.shopId) {
+        setError(formatApiError(res.status, json, lang));
+        return;
+      }
       setSavedShopId(json.shopId);
-    } catch (e) {
-      setError((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -219,6 +258,11 @@ export default function SetupPage() {
   };
 
   const ready = isDraftReady(draft);
+  const missingFields = [
+    !draft.name.trim() ? c.missingName : null,
+    !draft.business_type ? c.missingType : null,
+    draft.items.filter((i) => i.name.trim()).length === 0 ? c.missingItems : null,
+  ].filter(Boolean) as string[];
 
   const draftCard = (
     <Card className="h-fit">
@@ -347,9 +391,9 @@ export default function SetupPage() {
                     ) : (
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {isOk ? <span className="mr-1 text-ok">✓</span> : null}
-                            {item.name}
+                          <p className="flex items-center gap-1 truncate font-medium">
+                            {isOk ? <Icon name="check" className="size-3.5 shrink-0 text-ok" /> : null}
+                            <span className="truncate">{item.name}</span>
                           </p>
                           <p className="text-xs text-muted">
                             RM{item.price.toFixed(2)} / {item.unit}
@@ -363,27 +407,29 @@ export default function SetupPage() {
                             onClick={() =>
                               setConfirmedItems((m) => ({ ...m, [item.name]: !m[item.name] }))
                             }
-                            className={`flex size-9 items-center justify-center rounded-control border border-hairline text-xs ${
+                            className={`flex size-10 cursor-pointer items-center justify-center rounded-control border border-hairline text-xs ${
                               isOk ? "bg-ok/20 text-ok" : "bg-surface text-muted hover:text-text"
                             }`}
                           >
-                            ✓
+                            <Icon name="check" className="size-4" />
                           </button>
                           <button
                             type="button"
                             aria-label={c.editItem}
                             onClick={() => setEditingIdx(idx)}
-                            className="flex size-9 items-center justify-center rounded-control border border-hairline bg-surface text-xs text-muted hover:text-text"
+                            className="flex size-10 cursor-pointer items-center justify-center rounded-control border border-hairline bg-surface text-xs text-muted hover:text-text"
                           >
-                            ✏️
+                            <svg className="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" />
+                            </svg>
                           </button>
                           <button
                             type="button"
                             aria-label={c.removeItem}
                             onClick={() => removeItem(idx)}
-                            className="flex size-9 items-center justify-center rounded-control border border-hairline bg-surface text-xs text-bad hover:bg-bad/15"
+                            className="flex size-10 cursor-pointer items-center justify-center rounded-control border border-hairline bg-surface text-xs text-bad hover:bg-bad/15"
                           >
-                            ✕
+                            <Icon name="x" className="size-4" />
                           </button>
                         </div>
                       </div>
@@ -427,7 +473,10 @@ export default function SetupPage() {
 
       {savedShopId ? (
         <div className="grid gap-2 rounded-control border border-ok/40 bg-ok/10 p-3 text-sm">
-          <p className="font-semibold text-ok">✓ {c.savedTitle}</p>
+          <p className="flex items-center gap-1.5 font-semibold text-ok">
+            <Icon name="check" className="size-4 shrink-0" />
+            {c.savedTitle}
+          </p>
           <div className="flex flex-wrap gap-2">
             <Link
               href={`/shop?shop=${savedShopId}`}
@@ -448,6 +497,11 @@ export default function SetupPage() {
           <Button block onClick={handleSave} disabled={!ready} loading={saving} loadingText={c.saving}>
             {c.save}
           </Button>
+          {missingFields.length > 0 && (
+            <p className="text-center text-xs text-muted">
+              {c.missingPrefix} {missingFields.join(", ")}.
+            </p>
+          )}
           <p className="text-center text-xs text-muted">{c.editLater}</p>
         </div>
       )}
@@ -492,9 +546,10 @@ export default function SetupPage() {
       </header>
 
       {error && (
-        <p role="alert" className="rounded-control border border-bad/40 bg-bad/15 px-3 py-2 text-sm text-bad">
-          {error}
-        </p>
+        <div role="alert" className="flex items-start gap-2.5 rounded-control border border-bad/45 bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
+          <Icon name="warn" className="mt-0.5 size-4 shrink-0" />
+          <p className="min-w-0 break-words">{error}</p>
+        </div>
       )}
 
       {mobileCardOpen && <div className="md:hidden">{draftCard}</div>}
@@ -546,10 +601,11 @@ export default function SetupPage() {
               </div>
               <button
                 type="button"
+                aria-label={c.removeItem}
                 onClick={() => setPendingImage(null)}
-                className="text-bad hover:underline"
+                className="flex size-9 cursor-pointer items-center justify-center rounded-control text-bad hover:bg-bad/15"
               >
-                ✕
+                <Icon name="x" className="size-4" />
               </button>
             </div>
           )}
@@ -578,9 +634,12 @@ export default function SetupPage() {
               aria-label={c.photoLabel}
               title={c.photoLabel}
               disabled={busy}
-              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control border border-hairline bg-canvas text-lg hover:bg-raised disabled:opacity-45"
+              className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-control border border-hairline bg-canvas text-text hover:bg-raised disabled:opacity-45"
             >
-              📷
+              <svg className="size-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 7a2 2 0 0 1 2-2h1.5l1.2-1.5h4.6L13.5 5H15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                <circle cx="10" cy="10.5" r="2.5" />
+              </svg>
             </button>
             <label className="sr-only" htmlFor="setup-chat-input">
               {c.placeholder}
@@ -591,7 +650,7 @@ export default function SetupPage() {
               onChange={(e) => setInput(e.target.value)}
               disabled={busy}
               placeholder={c.placeholder}
-              className="min-h-11 min-w-0 flex-1 rounded-control border border-hairline bg-canvas px-3 py-2 text-sm text-text"
+              className="min-h-11 min-w-0 flex-1 rounded-control border border-muted bg-canvas px-3 py-2 text-base text-text placeholder:text-muted sm:text-sm"
             />
             <Button type="submit" disabled={busy || (!input.trim() && !pendingImage)}>
               {c.send}

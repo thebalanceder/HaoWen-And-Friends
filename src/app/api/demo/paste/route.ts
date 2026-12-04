@@ -8,8 +8,17 @@ import { fail, ownShop } from "../own";
 export const maxDuration = 60; // one ILMU call per message, run side by side
 
 export async function POST(req: Request) {
-  const own = await ownShop((await req.json().catch(() => ({}))).shopId);
+  const raw = await req.json().catch(() => null);
+  const shopId = typeof raw?.shopId === "string" ? raw.shopId.trim() : "";
+  if (!shopId) return fail(400, "Choose a demo shop first");
+  const own = await ownShop(shopId);
   if (!own) return fail(404, "Not your demo shop");
-  const results = await Promise.all(sampleMessages(own.shop.name, new Date()).map((m) => processMessage(own.shop.id, m, serverDb())));
-  return NextResponse.json({ results });
+  try {
+    const results = await Promise.all(
+      sampleMessages(own.shop.name, new Date()).map((m) => processMessage(own.shop.id, m, serverDb())),
+    );
+    return NextResponse.json({ results });
+  } catch {
+    return fail(500, "Could not read sample chats. Try again.");
+  }
 }
