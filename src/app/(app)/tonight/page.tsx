@@ -1,22 +1,27 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { Bubble, Card, CardHead } from "@/components/Card";
-import { Icon } from "@/components/Icon";
-import { LangToggle } from "@/components/LangToggle";
+import { buttonClass } from "@/components/Button";
+import { Card } from "@/components/Card";
+import { EmptyState } from "@/components/EmptyState";
+import { Icon, type IconName } from "@/components/Icon";
 import { LANG_COOKIE, toLang } from "@/components/lang";
+import { PageHeader } from "@/components/PageHeader";
+import { StatCard } from "@/components/StatCard";
 import { StatusChip, toneClass } from "@/components/StatusChip";
+import type { Tone } from "@/components/status";
 import type { PlanResult } from "@/lib/schemas";
 import { serverDb } from "@/lib/serverDb";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { AutoRefresh } from "../inbox/AutoRefresh";
 import { CreditBanner } from "../inbox/CreditBanner";
-import { day, pickup, rm, when } from "../inbox/format";
+import { pickup, rm, when } from "../inbox/format";
 import { creditOut } from "../inbox/inbox";
 import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
 import { DraftReply } from "./DraftReply";
 import { PickOrder } from "./PickOrder";
+import { Profit } from "./Profit";
 import { reasonKey } from "./reasons";
 import { loadTonight, planDate, type ApproveItem, type LookItem, type Tonight } from "./tonight";
 
@@ -34,6 +39,12 @@ async function load(shopId: string, date: string): Promise<(Tonight & { noCredit
   }
 }
 
+/** "Sabtu, 5 Disember": the one day this page is about, shown under the title next to its Today / Tomorrow switch. */
+const longDay = (date: string, lang: Lang) =>
+  new Date(`${date}T12:00:00+08:00`).toLocaleDateString(lang === "ms" ? "ms-MY" : "en-MY", {
+    timeZone: "Asia/Kuala_Lumpur", weekday: "long", day: "numeric", month: "long",
+  });
+
 export default async function TonightPage({ searchParams }: { searchParams: Promise<{ d?: string | string[] }> }) {
   const lang = toLang((await cookies()).get(LANG_COOKIE)?.value);
   const s = (k: StringKey) => t(lang, k);
@@ -43,134 +54,227 @@ export default async function TonightPage({ searchParams }: { searchParams: Prom
   const data = await load(await currentShopId(), date);
   const isToday = date === planDate(now, "today");
 
+  const paste = (variant: "primary" | "secondary") => (
+    <Link key={variant} href="/inbox" className={buttonClass(variant)}>
+      <Icon name="copy" className="size-4" />
+      {s("u3.paste")}
+    </Link>
+  );
+
   return (
-    <>
-      <header className="sticky top-0 z-30 border-b border-hairline bg-canvas">
-        <div className="mx-auto flex min-h-14 max-w-120 items-center justify-between gap-3 px-4">
-          <h1 className="text-lg font-semibold tracking-tight">{s("tab.tonight")}</h1>
-          <LangToggle lang={lang} label={s("word.language")} />
-        </div>
-      </header>
-
-      <main className="mx-auto grid max-w-120 gap-8 px-4 py-4">
-        {data === null ? (
-          <Card role="alert" className="border-bad/50">
-            <p className="font-semibold">{s("tonight.error")}</p>
-            <p className="text-sm text-muted">{s("state.orders_error_hint")}</p>
-            <div><RetryButton label={s("action.retry")} /></div>
-          </Card>
-        ) : (
+    <main className="mx-auto max-w-7xl px-4 pt-6 pb-10 sm:px-6 lg:px-10 lg:pt-10">
+      <PageHeader
+        title={s("tab.tonight")}
+        subtitle={`${s("tonight.plan_for")} ${longDay(date, lang)}`}
+        actions={
           <>
-            {data.noCredit ? <CreditBanner lang={lang} /> : null}
-            <Section title={s("tonight.approve")} count={data.approve.length}>
-              {data.approve.length === 0 ? (
-                <Empty>{s("tonight.approve_empty")}</Empty>
-              ) : (
-                <>
-                  {data.approve.map((a) => <ApproveCard key={a.id} item={a} lang={lang} />)}
-                  <p className="text-sm text-muted">{s("tonight.approve_hint")}</p>
-                </>
-              )}
-            </Section>
-
-            <Section title={s("tonight.look")} count={data.look.length}>
-              {data.look.length === 0 ? (
-                <Empty>{s("tonight.look_empty")}</Empty>
-              ) : (
-                data.look.map((l) => <LookCard key={l.messageId} item={l} lang={lang} time={when(l.sentAt, lang, now)} />)
-              )}
-            </Section>
-
-            <Section title={`${s("tonight.plan_for")} ${day(data.date, lang)}`}>
-              <nav aria-label={s("plan.which_day")} className="grid grid-cols-2 gap-2">
-                {([["today", true], ["tomorrow", false]] as const).map(([k, today]) => {
-                  const on = isToday === today;
-                  return (
-                    <Link
-                      key={k}
-                      href={`/tonight?d=${k}`}
-                      aria-current={on ? "true" : undefined}
-                      scroll={false}
-                      className={`flex min-h-11 items-center justify-center rounded-control border px-3 text-sm font-semibold transition-colors duration-[120ms] ${
-                        on ? "border-text bg-raised" : "border-hairline bg-surface text-muted hover:bg-raised"
-                      }`}
-                    >
-                      {s(`plan.${k}`)}
-                    </Link>
-                  );
-                })}
-              </nav>
-              <Plan plan={data.plan} lang={lang} />
-            </Section>
-            <AutoRefresh />
+            <DaySwitch isToday={isToday} lang={lang} />
+            <span className="hidden sm:contents">{paste("secondary")}</span>
           </>
-        )}
-      </main>
-    </>
+        }
+      />
+
+      {data === null ? (
+        <EmptyState
+          tone="alert"
+          icon="warn"
+          title={s("tonight.error")}
+          why={s("state.orders_error_hint")}
+          actions={[<RetryButton key="retry" label={s("action.retry")} />]}
+        />
+      ) : (
+        <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:gap-8">
+          <div className="grid min-w-0 gap-10">
+            {data.noCredit ? <CreditBanner lang={lang} /> : null}
+            {isEmptyDay(data.plan) ? (
+              <EmptyState icon="moon" title={s("u3.empty_title")} why={s("u3.empty_why")} actions={[paste("primary")]} />
+            ) : (
+              <Summary plan={data.plan} lang={lang} />
+            )}
+
+            {data.approve.length > 0 ? (
+              <Section title={s("tonight.approve")} count={data.approve.length} aside={s("u3.never_sent")}>
+                {data.approve.map((a) => <ApproveCard key={a.id} item={a} lang={lang} />)}
+              </Section>
+            ) : null}
+
+            {data.look.length > 0 ? (
+              <Section title={s("tonight.look")} count={data.look.length} tone="alert">
+                {data.look.map((l) => <LookCard key={l.messageId} item={l} lang={lang} time={when(l.sentAt, lang, now)} />)}
+              </Section>
+            ) : null}
+          </div>
+
+          {isEmptyDay(data.plan) ? null : (
+            <aside className="min-w-0 lg:sticky lg:top-6">
+              <Work plan={data.plan} lang={lang} />
+            </aside>
+          )}
+          <AutoRefresh />
+        </div>
+      )}
+    </main>
   );
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+const isEmptyDay = (plan: PlanResult) => plan.revenue === 0 && plan.make.length === 0;
+
+function DaySwitch({ isToday, lang }: { isToday: boolean; lang: Lang }) {
+  return (
+    <nav aria-label={t(lang, "plan.which_day")} className="inline-grid grid-cols-2 gap-1 rounded-full bg-sunken p-1">
+      {([["today", true], ["tomorrow", false]] as const).map(([k, today]) => {
+        const on = isToday === today;
+        return (
+          <Link
+            key={k}
+            href={`/tonight?d=${k}`}
+            aria-current={on ? "true" : undefined}
+            scroll={false}
+            className={`flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors duration-[120ms] ${
+              on ? "bg-surface text-text shadow-raised" : "text-muted hover:text-text"
+            }`}
+          >
+            {t(lang, `plan.${k}`)}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Section({ title, count, aside, tone = "plain", children }: {
+  title: string; count: number; aside?: string; tone?: "plain" | "alert"; children: React.ReactNode;
+}) {
   return (
     <section className="grid gap-3">
-      <h2 className="flex items-baseline gap-2 text-base font-semibold">
-        {title}
-        {count ? <span className="rounded-full bg-raised px-2 text-text tabular-nums">{count}</span> : null}
-      </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="flex items-center gap-2 text-xl font-semibold">
+          {title}
+          <span
+            className={`grid min-w-6 place-items-center rounded-full px-1.5 font-sans text-sm font-bold tabular-nums ${
+              tone === "alert" ? "bg-alert text-on-primary" : "bg-sunken text-text"
+            }`}
+          >
+            {count}
+          </span>
+        </h2>
+        {aside ? <p className="text-sm text-muted">{aside}</p> : null}
+      </div>
       {children}
     </section>
   );
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
+/** The profit hero (dark, pandan glow) and the three figures it is made of. */
+function Summary({ plan, lang }: { plan: PlanResult; lang: Lang }) {
+  const s = (k: StringKey) => t(lang, k);
+  const costPct = plan.revenue > 0 ? Math.round((plan.cost / plan.revenue) * 100) : 0;
+  const profitPct = 100 - costPct;
+  const small = (v: string) => <span className="font-sans text-base font-bold sm:text-xl">{v}</span>;
   return (
-    <p className="flex items-center gap-2 rounded-card border border-dashed border-hairline px-4 py-3 text-muted">
-      <Icon name="check" className="size-4 text-ok" />
-      {children}
-    </p>
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)]">
+      <section aria-label={s("u3.profit_label")} className="theme-dark glow-pandan grid content-between gap-8 rounded-card p-6 sm:p-8">
+        <div className="grid gap-2">
+          <p className="text-sm font-medium text-muted">{s("u3.profit_label")}</p>
+          <Profit value={plan.profit} />
+          {/* placeholder until B1 exposes last week's figure (to:b1 issue) */}
+          <p className="text-sm text-muted">{s("u3.vs_none")}</p>
+        </div>
+        <div className="grid gap-2">
+          <div aria-hidden className="flex h-2 gap-1">
+            <span className="rounded-full bg-hairline-2" style={{ flexGrow: Math.max(costPct, 1) }} />
+            <span className="rounded-full bg-primary" style={{ flexGrow: Math.max(profitPct, 0) }} />
+          </div>
+          <p className="flex flex-wrap justify-between gap-x-4 text-sm text-muted tabular-nums">
+            <span>{s("word.cost")} <b className="text-text">{costPct}%</b></span>
+            <span>{s("word.profit")} <b className="text-text">{profitPct}%</b> {s("u3.of_revenue")}</span>
+          </p>
+          {plan.no_pickup_order_ids.length > 0 ? (
+            <p role="status" className="mt-2 flex items-start gap-2 border-t border-hairline pt-3 text-sm">
+              <Icon name="warn" className="mt-0.5 size-4 shrink-0 text-look" />
+              <span><b className="tabular-nums">{plan.no_pickup_order_ids.length}</b> {s("plan.no_pickup")}</span>
+            </p>
+          ) : null}
+        </div>
+      </section>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-1 sm:gap-3">
+        <StatCard label={s("word.revenue")} value={small(rm(plan.revenue))} />
+        <StatCard label={s("word.cost")} value={small(rm(plan.cost))} comparison={`${costPct}% ${s("u3.revenue_share")}`} />
+        {/* order count isn't in the plan yet (to:b1 issue) */}
+        <StatCard label={s("tab.orders")} value={small("—")} comparison={s("u3.no_data")} />
+      </div>
+    </div>
   );
 }
 
 function SimChip({ lang }: { lang: Lang }) {
   return (
-    <span className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 pl-2 text-sm font-semibold ${toneClass.plain}`}>
+    <span className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-3 pl-2 text-sm font-semibold ${toneClass.plain}`}>
       <Icon name="dots" className="size-4" />
       {t(lang, "word.simulator")}
     </span>
   );
 }
 
-function ApproveCard({ item, lang }: { item: ApproveItem; lang: Lang }) {
+function Avatar({ name }: { name: string }) {
   return (
-    <Card>
-      <CardHead
-        title={item.customer}
-        meta={item.question ? <span className="break-words">{t(lang, "tonight.replying_to")} “{item.question}”</span> : undefined}
-        aside={item.simulated ? <SimChip lang={lang} /> : <StatusChip kind="message" value="draft" lang={lang} />}
-      />
-      <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} lang={lang} />
-      <ThreadLink customerId={item.customerId} name={item.customer} lang={lang} />
-    </Card>
+    <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-raised font-semibold text-wait">
+      {name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
   );
 }
 
+function ApproveCard({ item, lang }: { item: ApproveItem; lang: Lang }) {
+  const head = (
+    <>
+      <div className="flex items-center gap-3">
+        <Avatar name={item.customer} />
+        <ThreadLink customerId={item.customerId} name={item.customer} lang={lang} />
+        <span className="ml-auto">
+          {item.simulated ? <SimChip lang={lang} /> : <StatusChip kind="message" value="draft" lang={lang} />}
+        </span>
+      </div>
+      {item.question ? (
+        <blockquote className="max-w-[92%] rounded-card rounded-tl-sm bg-raised px-4 py-3 break-words">
+          <span className="sr-only">{t(lang, "tonight.replying_to")} </span>
+          {item.question}
+        </blockquote>
+      ) : null}
+    </>
+  );
+  return <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} lang={lang} head={head} />;
+}
+
 function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: string }) {
+  const s = (k: StringKey) => t(lang, k);
   const pick = item.reason === "ambiguous_order" && item.status === "needs_review" && item.candidates.length > 1;
+  const paused = item.status === "ai_paused";
   return (
-    <Card className="border-look/40">
-      <CardHead
-        title={item.customer}
-        meta={<time dateTime={item.sentAt}>{time}</time>}
-        aside={item.channel === "simulator" ? <SimChip lang={lang} /> : <StatusChip kind="message" value={item.status} lang={lang} />}
-      />
-      <Bubble>{item.text ?? t(lang, "inbox.image")}</Bubble>
-      <p className="flex items-start gap-2">
-        <Icon name="eye" className="mt-0.5 size-4 shrink-0 text-look" />
-        <span>{t(lang, reasonKey(item.status, item.reason))}</span>
-      </p>
+    <article
+      className={`grid min-w-0 gap-3 rounded-card border p-4 ${
+        paused ? "border-look/30 bg-look/5" : "border-alert/25 bg-linear-to-b from-alert-soft to-surface to-60%"
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-control text-on-primary ${paused ? "bg-look" : "bg-alert"}`}>
+          <Icon name={paused ? "pause" : "warn"} className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold break-words">{item.customer}</p>
+          <p className="text-text-2">{s(reasonKey(item.status, item.reason))}</p>
+        </div>
+        {item.channel === "simulator" ? (
+          <SimChip lang={lang} />
+        ) : (
+          <time dateTime={item.sentAt} className="shrink-0 text-sm text-muted">{time}</time>
+        )}
+      </div>
+      <blockquote className="max-w-[92%] rounded-control border border-hairline bg-surface px-4 py-3 break-words">
+        {item.text ?? s("inbox.image")}
+      </blockquote>
       {item.want.length > 0 ? (
         <p className="text-sm text-muted break-words">
-          {t(lang, "tonight.asked")} <span className="font-semibold text-text">{item.want.map((w) => `${w.qty} × ${w.item}`).join(", ")}</span>
+          {s("tonight.asked")} <span className="font-semibold text-text">{item.want.map((w) => `${w.qty} × ${w.item}`).join(", ")}</span>
         </p>
       ) : null}
       {pick ? (
@@ -180,12 +284,20 @@ function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: stri
           choices={item.candidates.map((c) => ({
             id: c.id,
             summary: c.lines.map((l) => `${l.qty} × ${l.item}`).join(", "),
-            meta: `${c.pickupAt ? pickup(c.pickupAt, lang) : t(lang, "inbox.no_pickup")} · ${rm(c.total)}`,
+            meta: `${c.pickupAt ? pickup(c.pickupAt, lang) : s("inbox.no_pickup")} · ${rm(c.total)}`,
           }))}
         />
       ) : null}
-      <ThreadLink customerId={item.customerId} name={item.customer} lang={lang} />
-    </Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`/inbox/${item.customerId}`} className={buttonClass("secondary")} aria-label={`${s("u3.reply_self")}: ${item.customer}`}>
+          <Icon name="inbox" className="size-4" />
+          {s("u3.reply_self")}
+        </Link>
+        {item.reason === "unknown_item" ? (
+          <Link href="/shop" className={buttonClass("quiet")}>{s("u3.add_to_menu")}</Link>
+        ) : null}
+      </div>
+    </article>
   );
 }
 
@@ -194,59 +306,78 @@ function ThreadLink({ customerId, name, lang }: { customerId: string; name: stri
     <Link
       href={`/inbox/${customerId}`}
       aria-label={`${t(lang, "inbox.open_thread")}: ${name}`}
-      className="flex min-h-11 items-center gap-1 justify-self-start text-sm font-semibold underline underline-offset-4"
+      className="min-w-0 font-semibold break-words underline-offset-4 hover:underline"
     >
-      {t(lang, "inbox.open_thread")}
-      <Icon name="arrow" className="size-4" />
+      {name}
     </Link>
   );
 }
 
-/** B1's plan, as is: profit first, then what to make / buy / restock. */
-function Plan({ plan, lang }: { plan: PlanResult; lang: Lang }) {
+/** Tonight's batch: what to make, stock against it, and the shopping list folded away. */
+function Work({ plan, lang }: { plan: PlanResult; lang: Lang }) {
   const s = (k: StringKey) => t(lang, k);
+  const stock = new Map(plan.stock.map((x) => [x.item_id, x]));
   const buy = plan.shopping.filter((x) => x.need > 0);
-  const stock = plan.stock.filter((x) => x.reserved > 0 || x.restock);
-  const nothing = plan.make.length === 0 && stock.length === 0 && plan.revenue === 0;
+  const restockOnly = plan.stock.filter((x) => x.restock && !plan.make.some((m) => m.item_id === x.item_id));
+  const chip = (tone: Tone, icon: IconName, text: string) => (
+    <span className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 text-sm font-semibold ${toneClass[tone]}`}>
+      <Icon name={icon} className="size-4" />
+      {text}
+    </span>
+  );
+
   return (
-    <>
-      <Card>
-        <p className="text-sm tabular-nums text-muted">
-          {s("word.revenue")} {rm(plan.revenue)} − {s("word.cost")} {rm(plan.cost)}
-        </p>
-        <p className="text-4xl leading-tight font-bold tracking-tight tabular-nums">{rm(plan.profit)}</p>
-        <p className="text-sm text-muted">{s("word.profit")}</p>
-        {plan.no_pickup_order_ids.length > 0 ? (
-          <p role="status" className="flex items-start gap-2 border-t border-hairline pt-3 text-sm">
+    <section className="grid gap-3">
+      <h2 className="text-xl font-semibold">{s("u3.work")}</h2>
+      <Card className="gap-0 p-0 shadow-raised">
+        {plan.make.length === 0 ? (
+          <p className="px-4 py-4 text-muted">{s("plan.empty")}</p>
+        ) : (
+          <ul className="divide-y divide-hairline px-4">
+            {plan.make.map((m) => {
+              const st = stock.get(m.item_id);
+              return (
+                <li key={m.item_id} className="flex items-center gap-3 py-4">
+                  <div className="grid min-w-0 flex-1 justify-items-start gap-1.5">
+                    <p className="font-semibold break-words">{m.name}</p>
+                    {st
+                      ? st.restock
+                        ? chip("look", "warn", `${s("plan.restock")} · ${st.left} ${s("plan.left")}`)
+                        : chip("ok", "check", s("u3.stock_ok"))
+                      : null}
+                  </div>
+                  <p className="grid shrink-0 justify-items-end leading-none">
+                    <b className="font-display text-3xl font-semibold tabular-nums">{m.qty}</b>
+                    <span className="mt-1 text-sm text-muted">{m.unit}</span>
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {restockOnly.length > 0 ? (
+          <p className="flex items-start gap-2 border-t border-hairline px-4 py-3 text-sm">
             <Icon name="warn" className="mt-0.5 size-4 shrink-0 text-look" />
-            <span><b className="tabular-nums">{plan.no_pickup_order_ids.length}</b> {s("plan.no_pickup")}</span>
+            <span><b>{s("plan.restock")}:</b> {restockOnly.map((x) => x.name).join(", ")}</span>
           </p>
         ) : null}
-      </Card>
 
-      {nothing ? <Empty>{s("plan.empty")}</Empty> : null}
-
-      {plan.make.length > 0 ? (
-        <Card>
-          <p className="font-semibold">{s("plan.make")}</p>
-          <ul className="divide-y divide-hairline">
-            {plan.make.map((m) => (
-              <li key={m.item_id} className="flex items-baseline gap-3 py-3">
-                <b className="min-w-[3ch] text-3xl tabular-nums">{m.qty}</b>
-                <span className="min-w-0 break-words">{m.name} <span className="text-muted">{m.unit}</span></span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : null}
-
-      {plan.make.length > 0 ? (
-        <Card>
-          <p className="font-semibold">{s("plan.buy")}</p>
-          {buy.length === 0 ? (
-            <p className="text-muted">{s("plan.buy_empty")}</p>
-          ) : (
-            <ul className="divide-y divide-hairline">
+        {plan.make.length > 0 && buy.length === 0 ? (
+          <p className="border-t border-hairline px-4 py-4 text-sm text-muted">{s("plan.buy_empty")}</p>
+        ) : null}
+        {buy.length > 0 ? (
+          <details className="border-t border-hairline">
+            <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
+              <span className="text-sm text-muted">
+                <b className="text-text tabular-nums">{buy.length}</b> {s("u3.to_buy")}
+              </span>
+              <span className={`${buttonClass("secondary")} pointer-events-none`}>
+                <Icon name="list" className="size-4" />
+                {s("u3.shopping_list")}
+              </span>
+            </summary>
+            <ul className="divide-y divide-hairline border-t border-hairline px-4">
               {buy.map((b) => (
                 <li key={b.ingredient_id} className="flex items-baseline justify-between gap-3 py-3">
                   <span className="min-w-0 break-words">
@@ -256,33 +387,9 @@ function Plan({ plan, lang }: { plan: PlanResult; lang: Lang }) {
                 </li>
               ))}
             </ul>
-          )}
-        </Card>
-      ) : null}
-
-      {stock.length > 0 ? (
-        <Card>
-          <p className="font-semibold">{s("plan.stock")}</p>
-          <ul className="divide-y divide-hairline">
-            {stock.map((x) => (
-              <li key={x.item_id} className="grid gap-1 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 font-semibold break-words">{x.name}</span>
-                  {x.restock ? (
-                    <span className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-3 pl-2 text-sm font-semibold ${toneClass.look}`}>
-                      <Icon name="warn" className="size-4" />
-                      {s("plan.restock")}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="text-sm text-muted tabular-nums">
-                  <b className="text-text">{x.reserved}</b> {s("plan.reserved")} · <b className="text-text">{x.left}</b> {s("plan.left")}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : null}
-    </>
+          </details>
+        ) : null}
+      </Card>
+    </section>
   );
 }
