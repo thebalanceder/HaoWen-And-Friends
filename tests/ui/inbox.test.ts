@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { creditOut, customerNames, ingest, loadInbox, loadInboxView, relabel, stampToIso, toNormalized } from "@/app/(app)/inbox/inbox";
+import { creditOut, customerNames, ingest, loadInbox, loadInboxView, needsHer, relabel, stampToIso, toNormalized, type CustomerRow } from "@/app/(app)/inbox/inbox";
 import { finishMessage, saveIncoming, type Db } from "@/lib/orders";
 import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
 
@@ -201,12 +201,12 @@ describe("loadInboxView (summary strip + one row per customer)", () => {
 
   it("counts customers per chip, from saved data only (seed comments in supabase/seed.sql)", async () => {
     const { counts, rows } = await loadInboxView(db, KUIH);
-    expect(counts).toEqual({ orders: 3, look: 1, questions: 1, payments: 2 });
-    const who = (f: keyof typeof counts) => rows.filter((r) => r.flags[f]).map((r) => r.name).sort();
+    expect(counts).toEqual({ orders: 3, questions: 1, cancel: 1, complaint: 0 });
+    const who = (f: keyof CustomerRow["flags"]) => rows.filter((r) => r.flags[f]).map((r) => r.name).sort();
     expect(who("orders")).toEqual(["Aina", "Ben", "Dina"]);
     expect(who("look")).toEqual(["Chloe"]);      // unknown item
     expect(who("questions")).toEqual(["Chloe"]); // the 5-hour-old question with no reply; the answered one doesn't count
-    expect(who("payments")).toEqual(["Ben", "Dina"]);
+    expect(who("cancel")).toEqual(["Aina"]);     // her karipap cancel has no reply yet
   });
 
   it("filters rows to one chip and keeps newest-first order", async () => {
@@ -221,18 +221,19 @@ describe("loadInboxView (summary strip + one row per customer)", () => {
     if (!r.ok) throw new Error("expected ok");
     await ingest(db, KUIH, r.messages, fakeProcess());
     const { rows } = await loadInboxView(db, KUIH);
-    expect(rows[0]).toMatchObject({ name: "Dina", last: { text: "ada kuih lapis lagi tak?" } });
+    expect(rows.find((r) => r.name === "Dina")).toMatchObject({ last: { text: "ada kuih lapis lagi tak?" } });
   });
 
-  it("the last-24-hours line counts real messages and customers, never simulator ones", async () => {
-    const before = (await loadInboxView(db, KUIH)).day;
-    const now = new Date();
-    const at = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
-    await saveIncoming(db, KUIH, { sender: "Siti", text: "nak 1 kotak", sent_at: at(5), channel: "paste" });
-    await saveIncoming(db, KUIH, { sender: "Siti", text: "esok ye", sent_at: at(4), channel: "paste" });
-    await saveIncoming(db, KUIH, { sender: "Demo", text: "hi", sent_at: at(3), channel: "simulator" });
-    const after = (await loadInboxView(db, KUIH)).day;
-    expect(after).toEqual({ messages: before.messages + 2, customers: before.customers + 1 });
+  it("puts rows that wait for her first; the summary counts real customers only, never simulator ones", async () => {
+    const before = await loadInboxView(db, KUIH);
+    const flagged = before.rows.map(needsHer);
+    expect(flagged).toEqual([...flagged].sort((x, y) => Number(y) - Number(x)));
+    expect(before.waiting).toBe(before.rows.filter((r) => r.real && needsHer(r)).length);
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    await saveIncoming(db, KUIH, { sender: "Demo", text: "hi", sent_at: at, channel: "simulator" });
+    const after = await loadInboxView(db, KUIH);
+    expect(after.rows.find((r) => r.name === "Demo")).toMatchObject({ real: false });
+    expect(after.people).toBe(before.people);
   });
 });
 

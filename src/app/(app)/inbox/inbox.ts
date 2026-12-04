@@ -117,7 +117,8 @@ export async function loadInbox(db: Db, shopId: string, customerId?: string, lim
   return [...out.values()];
 }
 
-export const FILTERS = ["orders", "look", "questions", "payments"] as const;
+// U4 chips after "Semua" (all). `look` is not a chip: it sorts a row up and shows "Perlu semak".
+export const FILTERS = ["orders", "questions", "cancel", "complaint"] as const;
 export type Filter = (typeof FILTERS)[number];
 export const toFilter = (v: unknown): Filter | undefined => FILTERS.find((f) => f === v);
 
@@ -130,11 +131,16 @@ export type OrderBrief = {
   total: number; // RM, from the DB's unit_price (never from the AI)
   lines: { item: string; qty: number; unit: string }[];
 };
-export type CustomerRow = { id: string; name: string; last: InboxMessage; orders: OrderBrief[]; flags: Record<Filter, boolean> };
+export type CustomerRow = {
+  id: string; name: string; last: InboxMessage; orders: OrderBrief[];
+  flags: Record<Filter | "look", boolean>;
+  real: boolean; // has a non-simulator message; only these are counted
+};
 export type InboxView = {
   rows: CustomerRow[];
   counts: Record<Filter, number>; // customers per chip; the same whatever the filter
-  day: { messages: number; customers: number }; // last 24 hours
+  people: number; // real customers in the list
+  waiting: number; // real customers with something flagged: same data as the chips, no time window
 };
 
 type OrderRow = {
@@ -142,10 +148,10 @@ type OrderRow = {
   pay_status: OrderBrief["payStatus"]; changed: boolean; item: string; unit: string; qty: number; unit_price: string | number;
 };
 
-/** Inbox home: summary counts and one row per customer with their open orders. Everything read from saved data.
+/** Inbox home: chip counts and one row per customer with their open orders, flagged rows first. From saved data.
  *  Counts leave simulator messages and simulator customers out (AGENTS.md rule 8). */
 export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Promise<InboxView> {
-  const [customers, orders, flagged, day] = await Promise.all([
+  const [customers, orders, flagged] = await Promise.all([
     loadInbox(db, shopId),
     db.query<OrderRow>(`
       select o.id, o.customer_id, o.pickup_at, o.status, o.pay_status, o.changed, i.name as item, i.unit, l.qty, l.unit_price
@@ -153,18 +159,16 @@ export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Pr
       where o.shop_id = $1 and o.status in ('open', 'over_capacity')
       order by o.pickup_at nulls last, o.created_at, i.name`, [shopId]),
     // which customers each chip counts: real messages only
-    db.query<{ customer_id: string; look: boolean; questions: boolean; payments: boolean }>(`
+    // question / cancel / complaint count while no reply to it was sent
+    db.query<{ customer_id: string; look: boolean; questions: boolean; cancel: boolean; complaint: boolean }>(`
       select m.customer_id,
              bool_or(m.status in ('needs_review', 'ai_paused')) as look,
-             bool_or(m.label in ('question', 'complaint') and not exists (
-               select 1 from messages r where r.reply_to = m.id and r.status = 'sent')) as questions,
-             bool_or(m.label = 'payment' and m.sent_at > now() - interval '24 hours') as payments
-      from real_messages m
-      where m.shop_id = $1 and m.direction = 'in'
+             bool_or(m.label = 'question' and not m.answered) as questions,
+             bool_or(m.label = 'cancel' and not m.answered) as cancel,
+             bool_or(m.label = 'complaint' and not m.answered) as complaint
+      from (select m.*, exists (select 1 from messages r where r.reply_to = m.id and r.status = 'sent') as answered
+            from real_messages m where m.shop_id = $1 and m.direction = 'in') m
       group by m.customer_id`, [shopId]),
-    db.query<{ messages: number; customers: number }>(`
-      select count(*)::int as messages, count(distinct customer_id)::int as customers
-      from real_messages where shop_id = $1 and direction = 'in' and sent_at > now() - interval '24 hours'`, [shopId]),
   ]);
 
   const byCustomer = new Map<string, OrderBrief[]>();
@@ -192,12 +196,23 @@ export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Pr
       id: c.id, name: c.name, last: c.messages[0], orders: own,
       flags: {
         orders: own.length > 0 && realCustomers.has(c.id),
-        look: Boolean(f?.look), questions: Boolean(f?.questions), payments: Boolean(f?.payments),
+        look: Boolean(f?.look), questions: Boolean(f?.questions), cancel: Boolean(f?.cancel), complaint: Boolean(f?.complaint),
       },
+      real: realCustomers.has(c.id),
     };
   });
+  // flagged first, newest first inside each group (sort is stable)
+  rows.sort((a, b) => Number(needsHer(b)) - Number(needsHer(a)));
   const counts = Object.fromEntries(FILTERS.map((k) => [k, rows.filter((r) => r.flags[k]).length])) as Record<Filter, number>;
-  return { rows: filter ? rows.filter((r) => r.flags[filter]) : rows, counts, day: day.rows[0] };
+  return {
+    rows: filter ? rows.filter((r) => r.flags[filter]) : rows, counts,
+    people: rows.filter((r) => r.real).length, waiting: rows.filter((r) => r.real && needsHer(r)).length,
+  };
+}
+
+/** Something on this row waits for the seller: a look, or an unanswered question, cancel or complaint. */
+export function needsHer(r: Pick<CustomerRow, "flags">): boolean {
+  return r.flags.look || r.flags.questions || r.flags.cancel || r.flags.complaint;
 }
 
 /** Out-of-credit banner (#123): the newest incoming message the AI handled was paused because ILMU said 402.
