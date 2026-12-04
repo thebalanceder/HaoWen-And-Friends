@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OrderFixes } from "@/app/(app)/orders/fix";
 import { fixOrder, loadOrders } from "@/app/(app)/orders/orders";
 import type { Db } from "@/lib/orders";
+import { undo } from "@/lib/undo";
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
 const AYU = "a0000000-0000-4000-8000-000000000051";
@@ -101,5 +102,24 @@ describe("Orders: cancel and mark done", () => {
     expect(live.map((o) => o.id)).toEqual([BEN]);
     expect(closed.map((o) => [o.id, o.status]).sort()).toEqual(
       [[DINA, "done"], [AINA, "cancelled"], [AINA_KARIPAP, "cancelled"]].sort());
+  });
+});
+
+describe("Orders: Undo button", () => {
+  it("cancel offers Undo on the closed card; undo brings the order back, marked Undone, with no second Undo", async () => {
+    expect((await loadOrders(db, KUIH)).live.every((o) => o.undoId === null && !o.undone)).toBe(true);
+    expect(await fixOrder(db, KUIH, AINA, "cancel")).toEqual({ ok: true });
+    const cancelled = (await loadOrders(db, KUIH)).closed.find((o) => o.id === AINA)!;
+    expect(cancelled.undoId).toEqual(expect.any(Number));
+
+    await undo(db, KUIH, cancelled.undoId!);
+    const back = (await loadOrders(db, KUIH)).live.find((o) => o.id === AINA)!;
+    expect([back.status, back.undone, back.undoId]).toEqual(["open", true, null]);
+  });
+
+  it("an AI change is offered for Undo on the live card", async () => {
+    await logBenChange();
+    const ben = (await loadOrders(db, KUIH)).live.find((o) => o.id === BEN)!;
+    expect(ben.undoId).toEqual(expect.any(Number));
   });
 });

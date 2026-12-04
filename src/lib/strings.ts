@@ -299,6 +299,8 @@ const dict = {
   "orders.empty_hint": { ms: "Bila pelanggan pesan, tempahan muncul di sini ikut hari ambil.", en: "When customers order, their orders show here by pickup day." },
   "orders.open_inbox": { ms: "Buka Peti masuk", en: "Open Inbox" },
   "orders.loading": { ms: "Sedang muat tempahan", en: "Loading orders" },
+  "orders.undone": { ms: "Dah undo", en: "Undone" },
+  "orders.undo_failed": { ms: "Tak boleh undo. Stok mungkin tak cukup, atau tempahan dah berubah. Muat semula.", en: "Couldn't undo. Stock may be short, or the order changed. Reload." },
   "orders.cancel_hint": { ms: "Tekan sekali lagi untuk batal.", en: "Tap again to cancel." },
   // inbox redesign (U4)
   "chip.all": { ms: "Semua", en: "All" },

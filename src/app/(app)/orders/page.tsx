@@ -18,6 +18,7 @@ import { currentShopId } from "../inbox/shop";
 import { byPickupDay, dayName, pickupTime, type DayGroup } from "./days";
 import { OrderButtons } from "./OrderButtons";
 import { loadOrders, type OrderView } from "./orders";
+import { UndoButton } from "./UndoButton";
 
 export const metadata: Metadata = { title: "Orders · KedaiAgent" };
 export const dynamic = "force-dynamic";
@@ -187,8 +188,10 @@ function LiveOrder({ order, late, lang }: { order: OrderView; late: boolean; lan
             {s("orders.changed")}
           </span>
         ) : null}
+        <UndoneChip order={order} lang={lang} />
       </div>
       <OrderButtons orderId={order.id} lang={lang} />
+      {order.undoId !== null ? <UndoButton activityId={order.undoId} lang={lang} /> : null}
     </Card>
   );
 }
@@ -206,6 +209,18 @@ function ClosedOrder({ order, lang }: { order: OrderView; lang: Lang }) {
         <span className="min-w-0 break-words">{order.lines.map((l) => `${l.qty} × ${l.item}`).join(", ")}</span>
         <span className="tabular-nums">{rm(order.total)}</span>
       </p>
+      {order.undone ? <div className="flex"><UndoneChip order={order} lang={lang} /></div> : null}
+      {order.undoId !== null ? <UndoButton activityId={order.undoId} lang={lang} /> : null}
     </Card>
+  );
+}
+
+function UndoneChip({ order, lang }: { order: OrderView; lang: Lang }) {
+  if (!order.undone) return null;
+  return (
+    <span className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 pl-2 text-sm font-semibold ${toneClass.change}`}>
+      <Icon name="undo" className="size-4" />
+      {t(lang, "orders.undone")}
+    </span>
   );
 }
