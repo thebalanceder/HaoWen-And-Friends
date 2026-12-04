@@ -3,76 +3,117 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/Card";
+import { EmptyState } from "@/components/EmptyState";
 import { Icon } from "@/components/Icon";
-import { LangToggle } from "@/components/LangToggle";
 import { LANG_COOKIE, toLang } from "@/components/lang";
+import { loadDrafts } from "@/lib/replies";
 import { serverDb } from "@/lib/serverDb";
 import { t, type StringKey } from "@/lib/strings";
-import { AutoRefresh } from "../AutoRefresh";
+import { DraftReply } from "../../tonight/DraftReply";
+import { Avatar } from "../Avatar";
 import { when } from "../format";
 import { loadInbox, loadInboxView } from "../inbox";
 import { MessageItem } from "../MessageItem";
 import { OrderSummary } from "../OrderSummary";
+import { RetryButton } from "../RetryButton";
 import { currentShopId } from "../shop";
 
 export const metadata: Metadata = { title: "Inbox · KedaiAgent" };
 export const dynamic = "force-dynamic";
 
-/** One customer: their open orders on top, then every message newest first with one-tap relabel. */
+async function load(customerId: string) {
+  try {
+    const shopId = await currentShopId();
+    const db = serverDb();
+    const [[thread], view, drafts] = await Promise.all([loadInbox(db, shopId, customerId), loadInboxView(db, shopId), loadDrafts(db, shopId)]);
+    if (!thread) return "missing" as const;
+    return {
+      thread,
+      orders: view.rows.find((r) => r.id === customerId)?.orders ?? [],
+      drafts: drafts.filter((d) => d.customerId === customerId),
+    };
+  } catch (e) {
+    console.error("inbox: thread load failed", e);
+    return null;
+  }
+}
+
+/** One customer: open orders, drafts waiting on her tap, then every message newest first with one-tap relabel.
+ *  A page of its own on phones (with a back button); the right pane from 1024 px. */
 export default async function ThreadPage({ params }: { params: Promise<{ customerId: string }> }) {
   const { customerId } = await params;
   const lang = toLang((await cookies()).get(LANG_COOKIE)?.value);
   const s = (k: StringKey) => t(lang, k);
-  const shopId = await currentShopId();
-  const db = serverDb();
-  const [thread] = await loadInbox(db, shopId, customerId);
-  if (!thread) notFound();
-  const row = (await loadInboxView(db, shopId)).rows.find((r) => r.id === customerId);
+  const data = await load(customerId);
+  if (data === "missing") notFound();
   const now = new Date();
 
+  const back = (
+    <Link
+      href="/inbox"
+      aria-label={s("inbox.back")}
+      className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full transition-colors duration-[120ms] hover:bg-raised lg:hidden"
+    >
+      <Icon name="arrow" className="size-5 rotate-180" />
+    </Link>
+  );
+
+  if (!data) {
+    return (
+      <div className="mx-auto grid max-w-180 gap-4 px-4 py-6 sm:px-6 lg:px-8">
+        {back}
+        <EmptyState tone="alert" icon="warn" title={s("state.inbox_error")} why={s("state.orders_error_hint")} actions={[<RetryButton key="r" label={s("action.retry")} />]} />
+      </div>
+    );
+  }
+  const { thread, orders, drafts } = data;
+
   return (
-    <>
-      <header className="sticky top-0 z-30 border-b border-hairline bg-canvas">
-        <div className="mx-auto flex min-h-14 max-w-120 items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-1">
-            <Link
-              href="/inbox"
-              aria-label={s("tab.inbox")}
-              className="-ml-3 inline-flex size-11 shrink-0 items-center justify-center rounded-full transition-colors duration-[120ms] hover:bg-surface"
-            >
-              <Icon name="arrow" className="size-5 rotate-180" />
-            </Link>
-            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{thread.name}</h1>
-          </div>
-          <LangToggle lang={lang} label={s("word.language")} />
+    <div className="mx-auto grid max-w-180 gap-6 px-4 py-6 sm:px-6 lg:px-8">
+      <header className="flex items-center gap-3">
+        {back}
+        <Avatar name={thread.name} big />
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-semibold">{thread.name}</h1>
+          <p className="text-sm text-muted tabular-nums">{thread.messages.length} {s("inbox.messages")}</p>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-120 gap-4 px-4 py-4">
-        <Card>
-          <h2 className="font-semibold">{s("inbox.open_orders")}</h2>
-          {row && row.orders.length > 0 ? (
-            <div className="grid gap-4">
-              {row.orders.map((o) => <OrderSummary key={o.id} order={o} lang={lang} />)}
-            </div>
-          ) : (
-            <p className="text-muted">{s("inbox.no_orders")}</p>
-          )}
-        </Card>
+      <section aria-labelledby="open-orders" className="grid gap-3">
+        <h2 id="open-orders" className="text-xl font-semibold">{s("inbox.open_orders")}</h2>
+        {orders.length > 0 ? (
+          <Card className="gap-0 divide-y divide-hairline py-0">
+            {orders.map((o) => <div key={o.id} className="py-4"><OrderSummary order={o} lang={lang} /></div>)}
+          </Card>
+        ) : (
+          <p className="text-muted">{s("inbox.no_orders")}</p>
+        )}
+      </section>
 
-        <Card>
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="font-semibold">{s("tab.inbox")}</h2>
-            <p className="text-sm text-muted tabular-nums">{thread.messages.length} {s("inbox.messages")}</p>
+      {drafts.length > 0 ? (
+        <section aria-labelledby="drafts" className="grid gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 id="drafts" className="text-xl font-semibold">{s("inbox.drafts")}</h2>
+            <p className="text-sm text-muted">{s("inbox.drafts_note")}</p>
           </div>
+          {drafts.map((d) => (
+            <Card key={d.id}>
+              <DraftReply id={d.id} text={d.text} phone={d.phone} simulated={d.simulated} lang={lang} />
+            </Card>
+          ))}
+        </section>
+      ) : null}
+
+      <section aria-labelledby="thread" className="grid gap-3">
+        <h2 id="thread" className="text-xl font-semibold">{s("inbox.thread")}</h2>
+        <Card>
           <ul className="divide-y divide-hairline">
             {thread.messages.map((m) => (
               <MessageItem key={`${m.id}:${m.label}:${m.labelBy}:${m.status}`} m={m} lang={lang} time={when(m.sentAt, lang, now)} />
             ))}
           </ul>
         </Card>
-        <AutoRefresh />
-      </main>
-    </>
+      </section>
+    </div>
   );
 }

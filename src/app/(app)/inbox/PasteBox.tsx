@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
+import { Icon } from "@/components/Icon";
 import { splitPaste } from "@/lib/paste";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { pasteMessages, type PasteResult } from "./actions";
@@ -13,8 +13,9 @@ const field =
   "w-full rounded-control border border-muted bg-canvas px-3 text-text placeholder:text-muted " +
   "transition-[border-color] duration-[120ms] hover:border-text focus-visible:border-focus";
 
-/** Paste WhatsApp messages. Lines without a sender name ask "From who?" (pick a customer or type a new one). */
-export function PasteBox({ lang, names }: { lang: Lang; names: string[] }) {
+/** Paste WhatsApp messages. Lines without a sender name ask "From who?" (pick a customer or type a new one).
+ *  A failed save keeps the text and offers Retry; a clean paste calls `onDone` (closes the sheet). */
+export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[]; onDone?: () => void }) {
   const s = (k: StringKey) => t(lang, k);
   const router = useRouter();
   const ids = { text: useId(), who: useId(), hint: useId() };
@@ -32,89 +33,113 @@ export function PasteBox({ lang, names }: { lang: Lang; names: string[] }) {
 
   const submit = () =>
     start(async () => {
-      const r = await pasteMessages(text, needsWho ? typed : undefined);
-      setResult(r);
+      let r: PasteResult;
+      try {
+        r = await pasteMessages(text, needsWho ? typed : undefined);
+      } catch (e) {
+        // the request itself failed (offline, server down): same as a failed save, the text stays
+        console.error("paste: request failed", e);
+        r = { ok: false, error: "save_failed" };
+      }
       if (r.ok) {
         setText("");
         setWho("");
         router.refresh();
+        if (!r.failed && !r.paused && onDone) {
+          setResult(null);
+          onDone();
+          return;
+        }
       }
+      setResult(r);
     });
+  const failed = result?.ok === false && result.error === "save_failed";
 
   return (
-    <Card>
-      <form
-        className="grid gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready && !pending) submit();
-        }}
+    <form
+      className="grid gap-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready && !pending) submit();
+      }}
       >
-        <div className="grid gap-1">
-          <label htmlFor={ids.text} className="font-semibold">{s("paste.label")}</label>
-          <p id={ids.hint} className="text-sm text-muted">{s("paste.hint")}</p>
-        </div>
-        <textarea
-          id={ids.text}
-          aria-describedby={ids.hint}
-          rows={5}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setResult(null);
-          }}
-          className={`${field} min-h-32 resize-y py-2`}
-        />
-
-        {parts.length > 0 ? (
-          <p className="text-sm text-muted tabular-nums">
-            {parts.length} {s("paste.found")}
+      {failed ? (
+        <div role="alert" className="grid gap-2 rounded-control border border-bad/45 bg-alert-soft p-3">
+          <p className="flex items-center gap-2 font-semibold text-bad">
+            <Icon name="warn" className="size-5 shrink-0" />
+            {s("paste.failed")}
           </p>
-        ) : null}
-
-        {needsWho ? (
-          <div className="grid gap-2">
-            <label htmlFor={ids.who} className="font-semibold">{s("paste.from_who")}</label>
-            <p className="text-sm text-muted">{s("paste.from_who_hint")}</p>
-            <input
-              id={ids.who}
-              value={who}
-              autoComplete="off"
-              onChange={(e) => setWho(e.target.value)}
-              className={`${field} min-h-11`}
-            />
-            {matches.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {matches.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={n.toLowerCase() === typed.toLowerCase()}
-                    onClick={() => setWho(n)}
-                    className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-hairline bg-surface px-4 font-semibold transition-colors duration-[120ms] hover:bg-raised aria-pressed:border-text aria-pressed:bg-raised"
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {typed && !known ? (
-              <p className="text-sm text-muted">
-                {s("paste.new_customer")} <span className="font-semibold text-text">{typed}</span>
-              </p>
-            ) : null}
+          <p className="text-sm text-text-2">{s("paste.failed_kept")}</p>
+          <div>
+            <Button variant="secondary" loading={pending} onClick={submit}>{s("action.retry")}</Button>
           </div>
-        ) : null}
+        </div>
+      ) : null}
 
-        <Button type="submit" block loading={pending} loadingText={s("paste.reading")} disabled={!ready}>
-          {s("action.paste")}
-        </Button>
+      <div className="grid gap-1">
+        <label htmlFor={ids.text} className="font-semibold">{s("paste.label")}</label>
+        <p id={ids.hint} className="text-sm text-muted">{s("paste.hint")}</p>
+      </div>
+      <textarea
+        id={ids.text}
+        aria-describedby={ids.hint}
+        rows={5}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setResult(null);
+        }}
+        className={`${field} min-h-32 resize-y py-2`}
+      />
 
-        <p role="status" className="text-sm empty:hidden">
-          {result ? message(result, s) : ""}
+      {parts.length > 0 ? (
+        <p className="text-sm text-muted tabular-nums">
+          {parts.length} {s("paste.found")}
         </p>
-      </form>
-    </Card>
+      ) : null}
+
+      {needsWho ? (
+        <div className="grid gap-2">
+          <label htmlFor={ids.who} className="font-semibold">{s("paste.from_who")}</label>
+          <p className="text-sm text-muted">{s("paste.from_who_hint")}</p>
+          <input
+            id={ids.who}
+            value={who}
+            autoComplete="off"
+            onChange={(e) => setWho(e.target.value)}
+            className={`${field} min-h-11`}
+          />
+          {matches.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {matches.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={n.toLowerCase() === typed.toLowerCase()}
+                  onClick={() => setWho(n)}
+                  className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-hairline bg-surface px-4 font-semibold transition-colors duration-[120ms] hover:bg-raised aria-pressed:border-text aria-pressed:bg-raised"
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {typed && !known ? (
+            <p className="text-sm text-muted">
+              {s("paste.new_customer")} <span className="font-semibold text-text">{typed}</span>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <Button type="submit" block loading={pending} loadingText={s("paste.reading")} disabled={!ready}>
+        {s("action.paste")}
+      </Button>
+
+      <p role="status" className="text-sm empty:hidden">
+        {result && !failed ? message(result, s) : ""}
+      </p>
+    </form>
   );
 }
 

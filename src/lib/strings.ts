@@ -276,6 +276,28 @@ const dict = {
   "orders.open_inbox": { ms: "Buka Peti masuk", en: "Open Inbox" },
   "orders.loading": { ms: "Sedang muat tempahan", en: "Loading orders" },
   "orders.cancel_hint": { ms: "Tekan sekali lagi untuk batal.", en: "Tap again to cancel." },
+  // inbox redesign (U4)
+  "chip.all": { ms: "Semua", en: "All" },
+  "chip.orders": { ms: "Tempahan", en: "Orders" },
+  "chip.questions": { ms: "Soalan", en: "Questions" },
+  "chip.cancel": { ms: "Batal", en: "Cancels" },
+  "chip.complaint": { ms: "Aduan", en: "Complaints" },
+  "inbox.waiting": { ms: "menunggu anda", en: "waiting on you" },
+  "inbox.all_clear": { ms: "tiada yang menunggu", en: "nothing waiting" },
+  "inbox.pick": { ms: "Pilih pelanggan", en: "Pick a customer" },
+  "inbox.pick_why": { ms: "Mesej, tempahan dan draf balasan mereka muncul di sini.", en: "Their messages, orders and reply drafts show here." },
+  "inbox.loading": { ms: "Memuat peti masuk", en: "Loading the inbox" },
+  "inbox.thread_loading": { ms: "Memuat mesej", en: "Loading messages" },
+  "inbox.back": { ms: "Kembali ke peti masuk", en: "Back to inbox" },
+  "inbox.thread": { ms: "Mesej", en: "Messages" },
+  "inbox.drafts": { ms: "Draf balasan", en: "Reply drafts" },
+  "inbox.drafts_note": { ms: "Tiada apa dihantar tanpa tekan anda.", en: "Nothing is sent without your tap." },
+  "inbox.empty_title": { ms: "Tampal chat pertama anda", en: "Paste your first chat" },
+  "inbox.empty_why": { ms: "Salin mesej pelanggan dari WhatsApp. AI baca, buat tempahan dan siapkan draf untuk anda lulus.", en: "Copy customer messages from WhatsApp. The AI reads them, makes orders and drafts replies for you to approve." },
+  "paste.open": { ms: "Tampal chat", en: "Paste chat" },
+  "paste.close": { ms: "Tutup", en: "Close" },
+  "paste.failed": { ms: "Tak dapat baca chat ini", en: "Couldn't read this chat" },
+  "paste.failed_kept": { ms: "Teks anda masih ada di bawah. Tiada apa dihantar kepada pelanggan.", en: "Your text is still below. Nothing was sent to the customer." },
 } as const satisfies Record<string, Record<Lang, string>>;
 
 export type StringKey = keyof typeof dict;
