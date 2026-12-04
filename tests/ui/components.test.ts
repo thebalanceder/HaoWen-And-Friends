@@ -40,11 +40,11 @@ describe("Button", () => {
 });
 
 describe("TabBar", () => {
-  it("has Tonight, Inbox, Orders, Shop in the seller's language, and marks the current tab", () => {
+  it("has Tonight, Inbox, Orders, Shop, Stats in the seller's language, and marks the current tab", () => {
     const out = html(h(TabBar, { current: "inbox", lang: "en", badges: { inbox: 3 } }));
     const links = [...out.matchAll(/<a [^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g)];
-    expect(links.map((m) => m[1])).toEqual(["/tonight", "/inbox", "/orders", "/shop"]);
-    expect(links.map((m) => text(m[2]).replace(/\d+.*$/, ""))).toEqual(["Tonight", "Inbox", "Orders", "Shop"]);
+    expect(links.map((m) => m[1])).toEqual(["/tonight", "/inbox", "/orders", "/shop", "/stats"]);
+    expect(links.map((m) => text(m[2]).replace(/\d+.*$/, ""))).toEqual(["Tonight", "Inbox", "Orders", "Shop", "Stats"]);
     expect(out.match(/aria-current="page"/g)).toHaveLength(1);
     expect(links[1][0]).toContain('aria-current="page"');
   });

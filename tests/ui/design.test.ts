@@ -42,10 +42,10 @@ describe("StatCard", () => {
 });
 
 describe("SideNav", () => {
-  it.each(["rail", "sidebar"] as const)("%s has the same four tabs, badges and current tab as the tab bar", (variant) => {
+  it.each(["rail", "sidebar"] as const)("%s has the same five tabs, badges and current tab as the tab bar", (variant) => {
     const out = html(h(SideNav, { variant, current: "orders", lang: "en", badges: { inbox: 3 } }));
     const links = [...out.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
-    expect(links).toEqual(["/tonight", "/inbox", "/orders", "/shop"]);
+    expect(links).toEqual(["/tonight", "/inbox", "/orders", "/shop", "/stats"]);
     expect(out.match(/aria-current="page"/g)).toHaveLength(1);
     expect(text(out)).toMatch(/3Inbox|Inbox3/);
   });

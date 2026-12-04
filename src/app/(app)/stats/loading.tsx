@@ -1,10 +1,10 @@
 import { cookies } from "next/headers";
 import { LANG_COOKIE, toLang } from "@/components/lang";
-import { c } from "./copy";
+import { t } from "@/lib/strings";
 
 /** Same frame as the page: title, then the 2-column tile grid (4 columns from 1024 px). */
 export default async function StatsLoading() {
-  const label = c(toLang((await cookies()).get(LANG_COOKIE)?.value), "loading");
+  const label = t(toLang((await cookies()).get(LANG_COOKIE)?.value), "stats.loading");
   return (
     <main aria-busy className="mx-auto max-w-7xl px-4 pt-6 pb-10 sm:px-6 lg:px-10 lg:pt-10">
       <div className="grid gap-2 pb-6">

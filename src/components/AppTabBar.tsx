@@ -11,11 +11,11 @@ import { buttonClass } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { LangToggle } from "./LangToggle";
 import { SideNav } from "./SideNav";
-import { TabBar, type Tab } from "./TabBar";
+import { TabBar, tabs, type Tab } from "./TabBar";
 
 const tabFor = (path: string): Tab | null => {
   const first = path.split("/")[1];
-  return first === "tonight" || first === "inbox" || first === "orders" || first === "shop" ? first : null;
+  return tabs.find((tab) => tab.id === first)?.id ?? null;
 };
 
 /** TabBar wired to the current URL. */
