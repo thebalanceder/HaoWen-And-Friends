@@ -33,12 +33,12 @@ export async function orderSnapshot(q: Query, orderId: string): Promise<unknown>
     from orders o where o.id = $1`, [orderId])).rows[0]?.s ?? null;
 }
 
-/** Undo one activity row by restoring its `before` state. Returns the new `undo` row's id. Throws if refused. */
-export async function undo(db: Db, activityId: number): Promise<number> {
+/** Undo one of `shopId`'s activity rows by restoring its `before` state. Returns the new `undo` row's id. Throws if refused. */
+export async function undo(db: Db, shopId: string, activityId: number): Promise<number> {
   return db.transaction(async (tx) => {
     const row = (await tx.query<{ shop_id: string; kind: string; entity: string; entity_id: string | null; before: any }>(
       `select shop_id, kind, entity, entity_id, before from activity_log where id = $1`, [activityId])).rows[0];
-    if (!row) throw new Error("activity not found");
+    if (!row || row.shop_id !== shopId) throw new Error("activity not found"); // another shop's row looks missing
     if (row.kind === "reply_sent") throw new Error("messages can't be unsent");
     if ((await tx.query(`select 1 from activity_log where undoes = $1`, [activityId])).rows.length)
       throw new Error("already undone");

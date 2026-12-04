@@ -56,7 +56,7 @@ describe("resolveChange", () => {
     expect(await status("messages", MSG)).toBe("processed");
     expect(await one(`select text from messages where reply_to = $1 and status = 'draft'`, [MSG])).toEqual({ text: CHANGE.draft });
     const log = await one<{ id: number }>(`select id from activity_log where kind = 'order_changed' and entity_id = $1`, [SECOND]);
-    await undo(db, log.id);
+    await undo(db, KUIH, log.id);
     expect(await qty(SECOND)).toBe(1);
   });
 
@@ -116,7 +116,7 @@ describe("cancelOrder / markDone", () => {
     expect(await status("orders", AINA_ORDER)).toBe("cancelled");
     expect(await stock()).toBe(7);
     expect(await one(`select kind, actor from activity_log where id = $1`, [id])).toEqual({ kind: "order_cancelled", actor: "seller" });
-    await undo(db, id);
+    await undo(db, KUIH, id);
     expect([await status("orders", AINA_ORDER), await stock()]).toEqual(["open", 5]);
   });
 
@@ -125,7 +125,7 @@ describe("cancelOrder / markDone", () => {
     const id = await markDone(db, KUIH, AINA_ORDER);
     expect([await status("orders", AINA_ORDER), await stock()]).toEqual(["done", 5]);
     expect(await one(`select kind from activity_log where id = $1`, [id])).toEqual({ kind: "order_done" });
-    await undo(db, id);
+    await undo(db, KUIH, id);
     expect([await status("orders", AINA_ORDER), await stock()]).toEqual(["open", 5]);
   });
 
