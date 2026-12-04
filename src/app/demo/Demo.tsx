@@ -29,6 +29,11 @@ const CHIPS: Record<string, string[]> = {
 const LABELS = new Set<string>(["order", "change", "cancel", "payment", "question", "complaint", "other"]);
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** Which BM/EN line explains a failed call: 400 bad input, 404 demo copy gone, anything else network/server. */
+const errorKey = (e: unknown): StringKey => {
+  const status = (e as { status?: number }).status;
+  return status === 400 ? "demo.error_input" : status === 404 ? "demo.error_expired" : "demo.error_hint";
+};
 const rm = (n: number) => `RM${n.toFixed(2)}`;
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -37,7 +42,8 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
     ? undefined
     : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
+  // the API's English error text is not shown; the status picks a BM/EN line instead
+  if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
   return json as T;
 }
 
@@ -78,11 +84,11 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const [shops, setShops] = useState<Shop[]>([]);
   const [state, setState] = useState<State>();
   const [busy, setBusy] = useState<"start" | "load" | "send" | "paste" | "reset" | "">("start");
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<StringKey>();
   const [text, setText] = useState("");
   const [view, setView] = useState<"customer" | "seller">("customer");
   const [unseen, setUnseen] = useState(0);
-  const [toast, setToast] = useState(false);
+  const [toast, setToast] = useState<"" | "order" | "message">("");
   // Approve / discard are local only: the demo has no real customer, so nothing is ever sent.
   const [approved, setApproved] = useState<Set<string>>(new Set());
   const [discarded, setDiscarded] = useState<Set<string>>(new Set());
@@ -97,7 +103,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
       await fn();
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorKey(e));
       return false;
     } finally {
       setBusy("");
@@ -124,18 +130,19 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     started.current = true;
   }, [start]);
   useEffect(() => {
-    if (shopId) run("load", () => load(shopId), () => load(shopId).catch((e) => setError((e as Error).message)));
+    if (shopId) run("load", () => load(shopId), () => load(shopId).catch((e) => setError(errorKey(e))));
   }, [shopId, run, load]);
 
   const send = async (message: string) => {
     if (!shopId || !message.trim()) return;
+    let order = false;
     const ok = await run("send", async () => {
-      await call("/api/simulator", { shopId, text: message.trim() });
+      order = !!(await call<{ order_id: string | null }>("/api/simulator", { shopId, text: message.trim() })).order_id;
       setText("");
       await load(shopId);
     }, () => send(message));
     if (ok && view === "customer") {
-      setToast(true);
+      setToast(order ? "order" : "message");
       setUnseen((n) => n + 1);
     }
   };
@@ -147,12 +154,12 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     pick((await call<{ shops: Shop[] }>("/api/demo/reset")).shops, state?.shop.name);
     setApproved(new Set());
     setDiscarded(new Set());
-    setToast(false);
+    setToast("");
     setUnseen(0);
   }, reset);
   const showSeller = () => {
     setView("seller");
-    setToast(false);
+    setToast("");
     setUnseen(0);
   };
 
@@ -241,7 +248,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
           </div>
           {toast && view === "customer" && (
             <div role="status" className="demo-in flex items-center justify-between gap-3 rounded-card border border-highlight bg-surface p-3 pl-4 lg:hidden">
-              <p className="font-semibold text-text">{s("demo.toast")}</p>
+              <p className="font-semibold text-text">{s(toast === "order" ? "demo.toast" : "demo.toast_message")}</p>
               <button type="button" onClick={showSeller}
                 className="min-h-11 shrink-0 cursor-pointer whitespace-nowrap rounded-control bg-highlight px-4 font-semibold text-canvas">
                 {s("demo.toast_action")}
@@ -325,13 +332,13 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
 
           {error && state && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-bad/45 bg-alert-soft p-3 text-bad">
-              <p><b>{s("demo.error")}.</b> {error}</p>
+              <p><b>{s("demo.error")}.</b> {s(error)}</p>
               <Button variant="secondary" onClick={() => retry.current()}>{s("action.retry")}</Button>
             </div>
           )}
 
           {failedEmpty ? (
-            <EmptyState tone="alert" icon="warn" title={s("demo.error")} why={`${s("demo.error_hint")} (${error})`}
+            <EmptyState tone="alert" icon="warn" title={s("demo.error")} why={s(error)}
               actions={[<Button key="r" onClick={() => retry.current()}>{s("action.retry")}</Button>]} />
           ) : !state || !plan ? (
             <div className="grid gap-4 lg:grid-cols-2">
