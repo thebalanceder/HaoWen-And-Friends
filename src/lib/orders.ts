@@ -1,6 +1,6 @@
 // Deterministic order rules (plain TS, not prompt judgement): create / change / cancel, the
 // change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
-import { applyCapacity } from "./capacity";
+import { applyCapacity, recheckDay } from "./capacity";
 import { offer, suggestItems } from "./suggest";
 import { ShopStatus, type AiResult, type NormalizedMessage } from "./schemas";
 
@@ -403,6 +403,7 @@ export async function applyAi(
   if (ai.label === "cancel") {
     await q.query(`update orders set status = 'cancelled' where id = $1`, [t.id]);
     await moveStock(q, t.id, holds); // releases its reserved stock
+    await recheckDay(q, t.id);
     await log(q, shopId, "order_cancelled", t.id, before);
     return done(t.id);
   }
@@ -435,6 +436,7 @@ export async function applyAi(
   await q.query(`update orders set changed = true where id = $1`, [t.id]);
   await moveStock(q, t.id, holds);
   const cap = await applyCapacity(q, t.id);
+  await recheckDay(q, t.id); // a reduce frees room for the day's waiting orders
   await log(q, shopId, "order_changed", t.id, before);
   return full(done(t.id), cap);
 }

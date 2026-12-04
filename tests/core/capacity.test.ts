@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callJson } from "@/lib/ilmu";
 import { fullItems } from "@/lib/capacity";
+import { cancelOrder } from "@/lib/orderActions";
 import { processMessage } from "@/lib/process";
 import { ProcessResult } from "@/lib/schemas";
 
@@ -121,5 +122,27 @@ describe("capacity in processMessage", () => {
     expect(moved.order_id).toBe(res.order_id);
     expect(await status(res.order_id!)).toBe("over_capacity");
     expect((await draft(moved.message_id!))!.text).toMatch(/penuh/);
+  });
+  it("cancelling an order on a full day reopens the day's waiting order (#159)", async () => {
+    const zed = (await order("Zed", 60)).order_id!;
+    const yan = (await order("Yan", 5)).order_id!;
+    expect(await status(yan)).toBe("over_capacity");
+    await cancelOrder(db, KUIH, zed);
+    expect(await status(yan)).toBe("open");
+  });
+
+  it("reducing an order on a full day reopens the day's waiting order (#159)", async () => {
+    await order("Zed", 60);
+    const yan = (await order("Yan", 5)).order_id!;
+    expect(await status(yan)).toBe("over_capacity");
+    await setQty("Zed", 55);
+    expect(await status(yan)).toBe("open");
+  });
+
+  it("a waiting order that still doesn't fit stays waiting", async () => {
+    await order("Zed", 60);
+    const yan = (await order("Yan", 5)).order_id!;
+    await setQty("Zed", 58);
+    expect(await status(yan)).toBe("over_capacity");
   });
 });
