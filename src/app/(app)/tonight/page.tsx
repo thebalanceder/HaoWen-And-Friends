@@ -177,7 +177,7 @@ function Summary({ plan, lang }: { plan: PlanResult; lang: Lang }) {
         <div className="grid gap-2">
           <p className="text-sm font-medium text-muted">{s("u3.profit_label")}</p>
           <Profit value={plan.profit} />
-          {/* placeholder until B1 exposes last week's figure (to:b1 issue) */}
+          {/* placeholder until B1 exposes last week's figure (#146) */}
           <p className="text-sm text-muted">{s("u3.vs_none")}</p>
         </div>
         <div className="grid gap-2">
@@ -200,7 +200,7 @@ function Summary({ plan, lang }: { plan: PlanResult; lang: Lang }) {
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-1 sm:gap-3">
         <StatCard label={s("word.revenue")} value={small(rm(plan.revenue))} />
         <StatCard label={s("word.cost")} value={small(rm(plan.cost))} comparison={`${costPct}% ${s("u3.revenue_share")}`} />
-        {/* order count isn't in the plan yet (to:b1 issue) */}
+        {/* order count isn't in the plan yet (#146) */}
         <StatCard label={s("tab.orders")} value={small("—")} comparison={s("u3.no_data")} />
       </div>
     </div>
