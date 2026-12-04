@@ -9,9 +9,14 @@ export type PlanData = {
   items: { id: string; name: string; unit: string; unit_cost: Num | null; stock_qty: number | null; low_stock_at: number | null; active: boolean }[];
   ingredients: { id: string; name: string; buy_unit: string; cost_per_buy_unit: Num; in_pantry: Num }[];
   recipe_lines: { item_id: string; ingredient_id: string; qty_per_unit: Num }[];
-  /** Non-cancelled orders of the shop, any date. */
-  orders: { id: string; status: string; pay_status: string; pickup_at: string | Date | null; order_lines: { item_id: string; qty: number; unit_price: Num }[] }[];
+  /** Non-cancelled orders of the shop, any date. `review`: still waiting for the seller (see ORDER_IN_REVIEW). */
+  orders: { id: string; status: string; pay_status: string; pickup_at: string | Date | null; review?: boolean; order_lines: { item_id: string; qty: number; unit_price: Num }[] }[];
 };
+
+/** SQL (orders aliased `o`): the order's source message is still needs_review (Perlu semak) and the seller hasn't
+ *  sent her reply to it yet. Such orders stay out of the plan until she does (team decision, 5 Dec). */
+export const ORDER_IN_REVIEW = `exists (select 1 from messages m where m.id = o.source_message_id and m.status = 'needs_review'
+  and not exists (select 1 from messages r where r.reply_to = m.id and r.status = 'sent'))`;
 
 const DAY = 86_400_000;
 const sen = (rm: number) => Math.round(rm * 100); // money maths in whole sen
@@ -28,10 +33,11 @@ function windowPlan(d: PlanData, date: string): Omit<PlanResult, "previous_profi
   const start = Date.parse(`${date}T00:00:00+08:00`);
   const end = start + Math.max(1, d.shop.lead_time_days) * DAY;
   const live = d.orders.filter((o) => o.status !== "cancelled");
-  const inWindow = live.filter((o) => {
+  const timed = live.filter((o) => {
     const t = o.pickup_at == null ? NaN : new Date(o.pickup_at).getTime();
     return t >= start && t < end;
   });
+  const inWindow = timed.filter((o) => !o.review);
 
   const qty = new Map<string, number>();
   let revenue = 0;
@@ -85,6 +91,7 @@ function windowPlan(d: PlanData, date: string): Omit<PlanResult, "previous_profi
     profit: rm(revenue - cost),
     order_count: inWindow.length,
     unpaid_count: inWindow.filter((o) => o.pay_status !== "paid").length, // 'check' = slip not yet confirmed
+    pending_review: timed.length - inWindow.length,
   };
 }
 
@@ -95,15 +102,21 @@ export async function dayPlan(db: SupabaseClient, shopId: string, date: string):
     if (error || data == null) throw new Error(`dayPlan: ${error?.message ?? "not found"}`);
     return data;
   };
-  const [shop, items, ingredients, orders] = await Promise.all([
+  const [shop, items, ingredients, orders, held] = await Promise.all([
     one(db.from("shops").select("business_type, lead_time_days").eq("id", shopId).single()),
     one(db.from("items").select("id, name, unit, unit_cost, stock_qty, low_stock_at, active").eq("shop_id", shopId)),
     one(db.from("ingredients").select("id, name, buy_unit, cost_per_buy_unit, in_pantry").eq("shop_id", shopId)),
     // shortcut: reads every non-cancelled order of the shop; add a pickup_at range filter if order history grows large
-    one(db.from("orders").select("id, status, pay_status, pickup_at, order_lines(item_id, qty, unit_price)").eq("shop_id", shopId).neq("status", "cancelled")),
+    one(db.from("orders").select("id, status, pay_status, pickup_at, source_message_id, order_lines(item_id, qty, unit_price)").eq("shop_id", shopId).neq("status", "cancelled")),
+    one(db.from("messages").select("id").eq("shop_id", shopId).eq("status", "needs_review")),
   ]);
-  const recipe_lines = await one(
-    db.from("recipe_lines").select("item_id, ingredient_id, qty_per_unit").in("item_id", (items as PlanData["items"]).map((i) => i.id)),
-  );
-  return buildPlan({ shop, items, ingredients, recipe_lines, orders } as PlanData, date);
+  const heldIds = (held as { id: string }[]).map((m) => m.id);
+  const [recipe_lines, sent] = await Promise.all([
+    one(db.from("recipe_lines").select("item_id, ingredient_id, qty_per_unit").in("item_id", (items as PlanData["items"]).map((i) => i.id))),
+    one(db.from("messages").select("reply_to").eq("status", "sent").in("reply_to", heldIds)),
+  ]);
+  // same rule as ORDER_IN_REVIEW
+  const review = new Set(heldIds.filter((id) => !(sent as { reply_to: string }[]).some((r) => r.reply_to === id)));
+  const marked = (orders as (PlanData["orders"][number] & { source_message_id: string | null })[]).map((o) => ({ ...o, review: review.has(o.source_message_id ?? "") }));
+  return buildPlan({ shop, items, ingredients, recipe_lines, orders: marked } as PlanData, date);
 }
