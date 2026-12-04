@@ -14,6 +14,10 @@ export type Label = z.infer<typeof Label>;
 export const PaymentMethod = z.enum(["cod", "transfer"]);
 export type PaymentMethod = z.infer<typeof PaymentMethod>;
 
+/** shops.status (#140): open = Buka, full = Penuh malam ini (no new orders for today), closed = Tutup (no new orders). */
+export const ShopStatus = z.enum(["open", "full", "closed"]);
+export type ShopStatus = z.infer<typeof ShopStatus>;
+
 export const MessageStatus = z.enum([
   "new", "processed", "needs_review", "ai_paused", "queued", "draft", "sent", "discarded", "failed",
 ]);

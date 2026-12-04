@@ -2,7 +2,7 @@
 // change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
 import { applyCapacity } from "./capacity";
 import { offer, suggestItems } from "./suggest";
-import type { AiResult, NormalizedMessage } from "./schemas";
+import { ShopStatus, type AiResult, type NormalizedMessage } from "./schemas";
 
 /** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
 export type Query = { query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> };
@@ -100,6 +100,30 @@ export async function namesOtherCustomer(q: Query, shopId: string, customerId: s
 /** Fixed apology: never the AI's wording, so it can never promise a refund or money. */
 export const COMPLAINT_REPLY =
   "Maaf atas masalah ini. Kami akan semak dan hubungi semula secepat mungkin. / Sorry about this. We'll look into it and get back to you soon.";
+
+export const SHOP_FULL_REPLY =
+  "Maaf, tempahan untuk hari ini dah penuh. Boleh ambil hari lain? / Sorry, we're full for today. Could you pick another day?";
+export const SHOP_CLOSED_REPLY =
+  "Maaf, kedai tutup buat masa ini. Kami akan maklumkan bila buka semula. / Sorry, we're closed for now. We'll let you know when we reopen.";
+
+/** Shop status gate for a new order (#140). Closed takes none from today on; full takes none for today. A missing pickup
+ *  counts as today; a past pickup (an old imported chat) passes, since the status is about now. */
+export async function shopShut(q: Query, shopId: string, pickup: string | null): Promise<"shop_full" | "shop_closed" | null> {
+  const s = (await q.query<{ status: ShopStatus }>(`select status from shops where id = $1`, [shopId])).rows[0]?.status;
+  if (s !== "full" && s !== "closed") return null;
+  const day = pickup ? myDay(pickup) : null;
+  const today = myDay(new Date().toISOString());
+  if (day && day < today) return null;
+  if (s === "closed") return "shop_closed";
+  return day === null || day === today ? "shop_full" : null;
+}
+
+/** The seller's Buka / Penuh / Tutup toggle (#140). Only the shop's owner can set it. */
+export async function setShopStatus(q: Query, ownerUserId: string, shopId: string, status: ShopStatus): Promise<boolean> {
+  const r = await q.query(`update shops set status = $3 where id = $1 and owner_user_id = $2 returning id`,
+    [shopId, ownerUserId, ShopStatus.parse(status)]);
+  return r.rows.length > 0;
+}
 
 /** A complaint always needs the seller: link the customer's latest non-cancelled order, log it, fixed apology draft. */
 export async function complaint(q: Query, shopId: string, customerId: string, messageId: string): Promise<Outcome> {
@@ -320,6 +344,11 @@ export async function applyAi(
 
   if (ai.label === "order") {
     if (!lines.length) return review("no_items");
+    const shut = await shopShut(q, shopId, ai.pickup);
+    if (shut) {
+      await addDraft(q, messageId, shut === "shop_full" ? SHOP_FULL_REPLY : SHOP_CLOSED_REPLY);
+      return review(shut);
+    }
     const want = new Map<string, number>();
     for (const l of lines) want.set(l.item.id, (want.get(l.item.id) ?? 0) + l.qty);
     const short = shortOfStock(items, want);

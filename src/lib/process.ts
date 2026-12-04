@@ -47,8 +47,8 @@ async function buildPrompt(q: Query, shopId: string, customerId: string, m: Norm
   const items = await loadItems(q, shopId);
   const orders = await openOrders(q, shopId, customerId);
   const names = new Map(items.map((i) => [i.id, i.name]));
-  const shop = (await q.query<{ tone_examples: string[]; facts: string[] }>(
-    `select tone_examples, facts from shops where id = $1`, [shopId])).rows[0];
+  const shop = (await q.query<{ tone_examples: string[]; facts: string[]; status: string }>(
+    `select tone_examples, facts, status from shops where id = $1`, [shopId])).rows[0];
   const now = new Date(m.sent_at); // imported messages are old: "esok" means the day after they were sent
   // shortcut: trigram similarity, move to embeddings + rerank when a shop has 1000s of replies or needs meaning-level match
   const past = m.text ? await similarReplies(q, shopId, m.text) : [];
@@ -64,6 +64,7 @@ async function buildPrompt(q: Query, shopId: string, customerId: string, m: Norm
     `Menu (use only these items, as the customer wrote them; never invent items or prices; price is RM per unit): ${JSON.stringify(
       items.map((i) => ({ name: i.name, aliases: i.aliases, unit: i.unit, price: i.price })))}`,
     `Shop facts: ${JSON.stringify(shop?.facts ?? [])}`,
+    `Shop status: ${shop?.status ?? "open"} (open = taking orders; full = no more orders for today; closed = no new orders). Never promise what the status rules out.`,
     `qty is counted in the item's unit: convert pieces to units (unit "10 pcs" and "20 biji" -> qty 2). A vague amount ("sikit", "banyak") -> confidence 0.5.`,
     `This customer's open orders: ${JSON.stringify(
       orders.map((o) => ({ pickup_day: o.day, pickup_time: o.time, status: o.status, pay_status: o.pay_status,
