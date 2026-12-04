@@ -105,11 +105,11 @@ export default async function KitPage() {
         </Section>
 
         <Section title="SideNav" note="rail 600–1023 px · sidebar ≥1024 px · not wired into the shell yet">
-          <div className="flex gap-4 overflow-x-auto">
-            <div className="h-80 shrink-0 overflow-hidden rounded-card border border-hairline">
+          <div className="flex items-start gap-4 overflow-x-auto">
+            <div className="shrink-0 overflow-hidden rounded-card border border-hairline">
               <SideNav variant="rail" current="tonight" lang={lang} badges={{ inbox: 3 }} />
             </div>
-            <div className="h-80 shrink-0 overflow-hidden rounded-card border border-hairline">
+            <div className="shrink-0 overflow-hidden rounded-card border border-hairline">
               <SideNav
                 variant="sidebar"
                 current="inbox"

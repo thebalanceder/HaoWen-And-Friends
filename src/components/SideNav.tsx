@@ -32,7 +32,7 @@ export function SideNav({ variant, current, lang, badges = {}, header }: Props) 
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
                 className={`group flex rounded-control text-sm font-semibold transition-colors duration-[120ms] ${
-                  rail ? "flex-col items-center gap-1 py-1" : "min-h-11 items-center gap-3 px-3"
+                  rail ? "flex-col items-center gap-1 py-1 text-center leading-tight" : "min-h-11 items-center gap-3 px-3"
                 } ${active ? "text-text" : "text-muted hover:text-text"} ${!rail && active ? "bg-surface shadow-raised" : ""} ${
                   !rail && !active ? "hover:bg-sunken" : ""
                 }`}

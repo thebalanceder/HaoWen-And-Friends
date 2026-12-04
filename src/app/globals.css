@@ -88,6 +88,7 @@
   }
   html {
     color-scheme: light;
+    scrollbar-color: var(--color-hairline-2) transparent;
   }
   body {
     background: var(--color-canvas);
@@ -96,6 +97,10 @@
     font-size: 1rem; /* 16 px minimum body text */
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    caret-color: var(--color-primary);
+  }
+  a {
+    text-underline-offset: 3px;
   }
   h1,
   h2,
@@ -107,6 +112,10 @@
   ::selection {
     background: var(--color-primary-soft);
     color: var(--color-text);
+  }
+  /* the profit hero: a pandan glow in the top corner of the dark card */
+  .glow-pandan {
+    background: radial-gradient(120% 90% at 100% 0%, color-mix(in oklab, var(--color-primary) 30%, var(--color-canvas)) 0%, var(--color-canvas) 62%);
   }
   :focus-visible {
     outline: 2px solid var(--color-focus);

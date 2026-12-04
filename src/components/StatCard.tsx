@@ -15,7 +15,7 @@ export function StatCard({ label, value, comparison, hero = false }: Props) {
   return (
     <div
       className={`grid min-w-0 content-start gap-1 rounded-card border p-4 ${
-        hero ? "theme-dark border-transparent p-6 sm:p-8" : "border-hairline bg-surface shadow-raised"
+        hero ? "theme-dark glow-pandan border-transparent p-6 sm:p-8" : "border-hairline bg-surface shadow-raised"
       }`}
     >
       <p className="text-sm font-medium text-muted">{label}</p>
