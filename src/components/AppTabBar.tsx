@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { signOut } from "@/app/login/actions";
 import { t, type Lang, type StringKey } from "@/lib/strings";
+import { buttonClass } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { LangToggle } from "./LangToggle";
 import { SideNav } from "./SideNav";
@@ -96,6 +98,12 @@ export function AppShell({
     </div>
   );
 
+  const signOutButton = (
+    <form action={signOut}>
+      <button type="submit" className={`${buttonClass("quiet")} px-3 text-sm`}>{s("action.sign_out")}</button>
+    </form>
+  );
+
   const outLinks = (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
       <Link href="/" className="text-muted underline-offset-4 hover:text-text hover:underline">{s("shell.home")}</Link>
@@ -116,7 +124,10 @@ export function AppShell({
         </div>
         <div className="grid gap-3 border-r border-t border-hairline bg-raised px-6 py-4">
           {outLinks}
-          <div className="justify-self-start"><LangToggle lang={lang} label={s("word.language")} /></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <LangToggle lang={lang} label={s("word.language")} />
+            {signOutButton}
+          </div>
         </div>
       </div>
 
@@ -138,9 +149,14 @@ export function AppShell({
             {s("shell.demo")}
           </Link>
           <LangToggle lang={lang} label={s("word.language")} />
+          {/* no room next to the shop name on a phone: there it sits with the links at the end of the page */}
+          <div className="hidden min-[600px]:block">{signOutButton}</div>
         </header>
         {children}
-        <div className="px-4 py-6 lg:hidden">{outLinks}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-6 lg:hidden">
+          {outLinks}
+          <div className="min-[600px]:hidden">{signOutButton}</div>
+        </div>
       </div>
 
       <div className="min-[600px]:hidden">
