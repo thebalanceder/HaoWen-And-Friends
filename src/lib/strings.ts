@@ -186,6 +186,8 @@ const dict = {
   "reason.complaint": { ms: "Aduan pelanggan.", en: "A customer complaint." },
   "reason.ungrounded_draft": { ms: "Draf sebut harga atau tarikh yang tiada dalam menu. Semak dulu.", en: "The draft quoted a price or date that isn't on your menu. Check it first." },
   "reason.target_closed": { ms: "Tempahan ini sudah ditutup. Pilih tempahan lain.", en: "That order was closed. Pick another one." },
+  "reason.shop_full": { ms: "Kedai penuh hari ini. Tempahan tidak dibuat.", en: "Shop full today. No order was made." },
+  "reason.shop_closed": { ms: "Kedai tutup. Tempahan tidak dibuat.", en: "Shop closed. No order was made." },
   "reason.ai_paused": { ms: "AI berhenti sekejap. Ia akan cuba lagi.", en: "The AI paused. It will try again." },
   "reason.no_credit": { ms: "Kredit AI sudah habis. Mesej masih disimpan.", en: "AI credit used up. Messages are still saved." },
   "reason.rate_limit": { ms: "AI sibuk sekarang. Cuba lagi sekejap.", en: "The AI is busy right now. Try again in a moment." },
@@ -283,7 +285,7 @@ const dict = {
   "shell.status.open": { ms: "Buka", en: "Open" },
   "shell.status.full": { ms: "Penuh malam ini", en: "Full tonight" },
   "shell.status.closed": { ms: "Tutup", en: "Closed" },
-  "shell.status.note": { ms: "Hanya untuk anda buat masa ini.", en: "Only you see this for now." },
+  "shell.status.failed": { ms: "Status tak dapat disimpan. Cuba lagi.", en: "Couldn't save the status. Try again." },
   "shell.home": { ms: "Laman utama", en: "Home" },
   "shell.demo": { ms: "Cuba demo", en: "Try the demo" },
   // Orders page (U5)
