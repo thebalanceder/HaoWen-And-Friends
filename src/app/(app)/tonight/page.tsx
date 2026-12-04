@@ -250,7 +250,7 @@ function ApproveCard({ item, lang }: { item: ApproveItem; lang: Lang }) {
       ) : null}
     </>
   );
-  return <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} lang={lang} head={head} />;
+  return <DraftReply id={item.id} text={item.text} phone={item.phone} simulated={item.simulated} telegram={item.telegram} lang={lang} head={head} />;
 }
 
 function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: string }) {

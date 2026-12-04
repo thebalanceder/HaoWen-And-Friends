@@ -159,6 +159,8 @@ const dict = {
   "reply.discarded": { ms: "Draf dibuang.", en: "Draft discarded." },
   "reply.gone": { ms: "Draf ini dah diurus. Muat semula.", en: "This draft was already handled. Reload." },
   "reply.empty": { ms: "Balasan kosong. Tulis sesuatu dulu.", en: "The reply is empty. Write something first." },
+  "reply.telegram_sent": { ms: "Dihantar kepada pelanggan di Telegram.", en: "Sent to the customer on Telegram." },
+  "reply.send_failed": { ms: "Tak dapat hantar di Telegram. Draf belum dihantar; cuba lagi.", en: "Couldn't send on Telegram. The draft is not sent yet; try again." },
   "tonight.replying_to": { ms: "Balas:", en: "Replying to:" },
   "tonight.look": { ms: "Perlu semak", en: "Needs a look" },
   "tonight.look_empty": { ms: "Semua mesej dah beres.", en: "Every message is sorted." },

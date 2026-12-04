@@ -3,7 +3,9 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleTelegramUpdate, hasSecret, sendApprovedReply, sendTelegram, TelegramUpdate } from "@/lib/channels/telegram";
+import {
+  approveReply, handleTelegramUpdate, hasSecret, sendApprovedReply, sendTelegram, TelegramUpdate,
+} from "@/lib/channels/telegram";
 import type { ProcessResult } from "@/lib/schemas";
 
 const SHOP = "a0000000-0000-4000-8000-000000000001";
@@ -130,6 +132,37 @@ describe("P20 Telegram", () => {
     const send = vi.fn();
     await expect(sendApprovedReply(db, SHOP, m!.id, send)).rejects.toThrow(/Telegram/i);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("approve sends a Telegram customer's (edited) reply through the bot, and only then marks it sent", async () => {
+    const c = await one<{ id: string }>(
+      `insert into customers (shop_id, display_name, channel, channel_ref) values ($1, 'Telegram Tester', 'telegram', '888') returning id`, [SHOP]);
+    const m = await one<{ id: string }>(
+      `insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status)
+       values ($1, $2, 'out', 'telegram', 'Baik, order dicatat', now(), 'draft') returning id`, [SHOP, c!.id]);
+
+    const down = vi.fn().mockRejectedValue(new Error("Telegram sendMessage failed: 502"));
+    expect(await approveReply(db, SHOP, m!.id, "Baik kak, order dicatat", down)).toEqual({ ok: false, error: "send_failed" });
+    expect(await one(`select status, text from messages where id = $1`, [m!.id])).toEqual({ status: "draft", text: "Baik, order dicatat" });
+    expect(await count(`select count(*) as n from activity_log where kind = 'reply_sent' and entity_id = $1`, [m!.id])).toBe(0);
+
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    expect(await approveReply(db, SHOP, m!.id, "  Baik kak, order dicatat ", send)).toEqual({ ok: true });
+    expect(send).toHaveBeenCalledWith("888", "Baik kak, order dicatat");
+    expect(await one(`select status, text from messages where id = $1`, [m!.id])).toEqual({ status: "sent", text: "Baik kak, order dicatat" });
+    expect(await approveReply(db, SHOP, m!.id, "again", send)).toEqual({ ok: false, error: "gone" });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("approve for a non-Telegram customer only records it; nothing goes through the bot", async () => {
+    const m = await one<{ id: string }>(
+      `insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status)
+       values ($1, 'd0000000-0000-4000-8000-000000000001', 'out', 'paste', 'Hi Aina', now(), 'draft') returning id`,
+      [SHOP]);
+    const send = vi.fn();
+    expect(await approveReply(db, SHOP, m!.id, "Hi Aina!", send)).toEqual({ ok: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(await one(`select status, text from messages where id = $1`, [m!.id])).toEqual({ status: "sent", text: "Hi Aina!" });
   });
 
   it("sendTelegram posts to the bot sendMessage endpoint", async () => {
