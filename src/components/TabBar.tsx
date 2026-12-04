@@ -2,13 +2,14 @@ import Link from "next/link";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import { Icon, type IconName } from "./Icon";
 
-export type Tab = "tonight" | "inbox" | "orders" | "shop";
+export type Tab = "tonight" | "inbox" | "orders" | "shop" | "stats";
 
 export const tabs: { id: Tab; href: string; icon: IconName; label: StringKey }[] = [
   { id: "tonight", href: "/tonight", icon: "moon", label: "tab.tonight" },
   { id: "inbox", href: "/inbox", icon: "inbox", label: "tab.inbox" },
   { id: "orders", href: "/orders", icon: "list", label: "tab.orders" },
   { id: "shop", href: "/shop", icon: "shop", label: "tab.shop" },
+  { id: "stats", href: "/stats", icon: "chart", label: "tab.stats" },
 ];
 
 type Props = { current: Tab | null; lang: Lang; badges?: Partial<Record<Tab, number>> };
@@ -20,7 +21,7 @@ export function TabBar({ current, lang, badges = {} }: Props) {
       aria-label={t(lang, "tab.main")}
       className="fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-canvas pb-[env(safe-area-inset-bottom)]"
     >
-      <ul className="mx-auto grid max-w-120 grid-cols-4">
+      <ul className="mx-auto grid max-w-120 grid-cols-5">
         {tabs.map((tab) => {
           const active = tab.id === current;
           const badge = badges[tab.id];

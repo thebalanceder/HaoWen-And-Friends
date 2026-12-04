@@ -8,13 +8,16 @@ import { LANG_COOKIE, toLang } from "@/components/lang";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
 import { serverDb } from "@/lib/serverDb";
-import { t, type Lang } from "@/lib/strings";
+import { t, type Lang, type StringKey } from "@/lib/strings";
 import { day as shortDay, rm } from "../inbox/format";
 import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
 import { planDate } from "../tonight/tonight";
-import { c, type CopyKey } from "./copy";
 import { loadAnalytics, loadOverview, type Analytics, type Overview } from "./stats";
+
+/** Stats labels live in strings.ts as stats.* keys. */
+type CopyKey = { [K in StringKey]: K extends `stats.${infer R}` ? R : never }[StringKey];
+const c = (lang: Lang, k: CopyKey) => t(lang, `stats.${k}`);
 
 export const metadata: Metadata = { title: "Stats · KedaiAgent" };
 export const dynamic = "force-dynamic";

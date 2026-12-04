@@ -55,6 +55,7 @@ const paths = {
       <path d="M9 8h6M9 12h6M9 16h4" />
     </>
   ),
+  chart: <path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6" />,
   shop: <path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M10 20v-5h4v5" />,
   clock: (
     <>
