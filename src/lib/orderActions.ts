@@ -1,6 +1,7 @@
 // Seller taps on orders (P07): pick the order for an ambiguous change, cancel, mark done.
 // Each runs in one transaction, keeps items.stock_qty in sync (held/moveStock, #32) and logs for Undo.
 import { applyAi, finishMessage, held, moveStock, OutOfStock, type Db, type Outcome, type Query } from "./orders";
+import { recheckDay } from "./capacity";
 import { AiResult } from "./schemas";
 import { logActivity, orderSnapshot } from "./undo";
 
@@ -40,6 +41,7 @@ async function setStatus(db: Db, shopId: string, orderId: string, status: "cance
     const holds = await held(tx, orderId);
     await tx.query(`update orders set status = $2 where id = $1`, [orderId, status]);
     await moveStock(tx, orderId, holds); // cancelled gives its stock back; done keeps it (no-op)
+    if (status === "cancelled") await recheckDay(tx, orderId);
     return logActivity(tx, { shopId, actor: "seller", kind, entity: "orders", entityId: orderId,
       before, after: await orderSnapshot(tx, orderId) });
   });

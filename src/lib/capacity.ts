@@ -32,3 +32,15 @@ export async function applyCapacity(q: Query, orderId: string): Promise<{ items:
     [orderId, items.length ? "over_capacity" : "open"]);
   return { items, draft: items.length ? sorryFull(items, rows[0].day) : null };
 }
+
+/** After `orderId` frees room on its pickup day (cancel, reduce), re-check that day's waiting orders in pickup order (#159).
+ *  shortcut: every live order counts toward the day, so two waiting orders that only fit one at a time both stay waiting;
+ *  count only earlier-picked orders if sellers hit this. */
+export async function recheckDay(q: Query, orderId: string): Promise<void> {
+  const { rows } = await q.query<{ id: string }>(`
+    select w.id from orders o
+    join orders w on w.shop_id = o.shop_id and w.id <> o.id and w.status = 'over_capacity'
+      and (w.pickup_at ${KL})::date = (o.pickup_at ${KL})::date
+    where o.id = $1 order by w.pickup_at, w.created_at`, [orderId]);
+  for (const r of rows) await applyCapacity(q, r.id);
+}
