@@ -5,6 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
 import { processMessage } from "../process";
+import { approveDraft, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
 import { logActivity } from "../undo";
 
@@ -146,12 +147,14 @@ export async function handleTelegramUpdate(
   return { kind: "message", customer_id: customer.id, result };
 }
 
-/** Send an already-approved draft reply (direction 'out', status 'draft') through Telegram. */
+/** Send an already-approved draft reply (direction 'out', status 'draft') through Telegram.
+ *  `approved` is the text the seller approved (maybe edited); without it the stored draft is sent. */
 export async function sendApprovedReply(
   db: Db,
   shopId: string,
   messageId: string,
   send: (chatId: string, text: string) => Promise<unknown> = sendTelegram,
+  approved?: string,
 ): Promise<{ message_id: string; chat_id: string; text: string }> {
   return db.transaction(async (tx) => {
     const row = (
@@ -173,19 +176,49 @@ export async function sendApprovedReply(
     if (row.direction !== "out" || row.status !== "draft") throw new Error("only a draft reply can be approved");
     if (row.channel !== "telegram") throw new Error("customer is not on Telegram");
     if (!row.chat_id) throw new Error("customer has no Telegram chat id");
-    if (!row.text) throw new Error("draft has no text");
+    const text = approved?.trim() || row.text;
+    if (!text) throw new Error("draft has no text");
 
-    await send(row.chat_id, row.text);
-    await tx.query(`update messages set status = 'sent' where id = $1`, [messageId]);
+    await send(row.chat_id, text);
+    await tx.query(`update messages set status = 'sent', text = $2, sent_at = now() where id = $1`, [messageId, text]);
     await logActivity(tx, {
       shopId,
       actor: "seller",
       kind: "reply_sent",
       entity: "messages",
       entityId: messageId,
-      before: { status: "draft" },
-      after: { status: "sent" },
+      before: { status: "draft", text: row.text },
+      after: { status: "sent", text },
     });
-    return { message_id: messageId, chat_id: row.chat_id, text: row.text };
+    return { message_id: messageId, chat_id: row.chat_id, text };
   });
+}
+
+/** The seller tapped Approve. A Telegram customer gets the reply through the bot, and it is marked sent
+ *  only once Telegram took it; anyone else gets it from the seller's phone, so it is only recorded. */
+export async function approveReply(
+  db: Db,
+  shopId: string,
+  draftId: string,
+  text: string,
+  send: (chatId: string, text: string) => Promise<unknown> = sendTelegram,
+): Promise<ReplyResult | { ok: false; error: "send_failed" }> {
+  const body = text.trim();
+  if (!body) return { ok: false, error: "empty" };
+  const draft = (
+    await db.query<{ channel: string }>(
+      `select c.channel from messages m join customers c on c.id = m.customer_id
+       where m.id = $1 and m.shop_id = $2 and m.direction = 'out' and m.status = 'draft'`,
+      [draftId, shopId],
+    )
+  ).rows[0];
+  if (!draft) return { ok: false, error: "gone" };
+  if (draft.channel !== "telegram") return approveDraft(db, shopId, draftId, body);
+  try {
+    await sendApprovedReply(db, shopId, draftId, send, body);
+    return { ok: true };
+  } catch (e) {
+    console.error("telegram: approved reply not sent", e);
+    return { ok: false, error: "send_failed" };
+  }
 }
