@@ -10,8 +10,8 @@ import { LangToggle } from "@/components/LangToggle";
 import { Skeleton } from "@/components/Skeleton";
 import { StatCard } from "@/components/StatCard";
 import { StatusChip } from "@/components/StatusChip";
-import * as demoLib from "@/lib/demo";
-import { detectAiBanner, formatApiError, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
+import { detectAiBanner, formatApiError, SAMPLE_FORM_CSV, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
+import { parseCsv } from "@/lib/formCsv";
 import type { Label, PlanResult } from "@/lib/schemas";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import "./demo.css";
@@ -28,10 +28,6 @@ const CHIPS: Record<string, string[]> = {
   "Kuih Kak Ani": ["Nak 2 kotak seri muka, ambil esok petang", "Karipap 5 bungkus untuk esok pagi", "Kuih lapis ada lagi esok?"],
   "Bundle Ayu": ["Nak tudung sarung hitam 1, ambil esok", "Kemeja putih L ada lagi?", "Seluar slack kelabu 1, esok COD"],
 };
-// shortcut: SAMPLE_FORM_CSV lands with the csv-form-import PR; read it loosely so this builds before and after that merge
-const SAMPLE_FORM_CSV = (demoLib as unknown as { SAMPLE_FORM_CSV?: Record<string, string> }).SAMPLE_FORM_CSV ?? {};
-// shortcut: preview only, no quoted newlines; the import itself is parsed on the server
-const csvCells = (line: string) => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").replace(/""/g, '"'));
 type Mode = "whatsapp" | "telegram" | "csv";
 const MODES: { mode: Mode; icon: "copy" | "arrow" | "list"; tone: string }[] = [
   { mode: "whatsapp", icon: "copy", tone: "bg-[#075e54]" },
@@ -246,7 +242,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   // shortcut: bot lines use the browser clock, drafts the server's; a skewed clock can misorder them
   const tgChat = [...tg, ...phone.filter((m) => m.channel === "telegram" && approved.has(m.id))
     .map((m) => ({ id: m.id, me: false, text: m.text, at: m.sent_at }))].sort((a, b) => a.at.localeCompare(b.at));
-  const csvRows = (SAMPLE_FORM_CSV[state?.shop.name ?? ""] ?? "").split(/\r?\n/).filter(Boolean).map(csvCells);
+  const csvRows = parseCsv(SAMPLE_FORM_CSV[state?.shop.name ?? ""] ?? "");
 
   return (
     <div className="min-h-dvh bg-text pb-10">
