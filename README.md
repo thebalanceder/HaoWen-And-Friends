@@ -165,7 +165,7 @@ flowchart TB
     ORD --> PG
     PLAN --> PG
     PG --> RT --> UI
-    UI -- "Approve" --> SEND["/api/telegram/send<br/>or WhatsApp link"]
+    UI -- "Approve" --> SEND["approveReply<br/>Telegram bot or WhatsApp link"]
     AUTH --> UI
 ```
 
