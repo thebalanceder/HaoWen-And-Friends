@@ -18,12 +18,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ shopId: null, config: null, shops: [] });
   }
 
-  const { data: shops, error } = await db
+  const { data: all, error } = await db
     .from("shops")
     .select("id, name, business_type, is_demo")
     .order("is_demo", { ascending: true })
     .order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // a seller who tried /demo owns demo copies too: their Shop page shows only real shops
+  const shops = all?.some((s) => !s.is_demo) ? all.filter((s) => !s.is_demo) : all;
   if (!shops?.length) {
     return NextResponse.json({ shopId: null, config: null, shops: [] });
   }
