@@ -1,6 +1,6 @@
 // P20 Telegram input adapter (bonus channel). Webhook updates become NormalizedMessages for
-// processMessage; approved draft replies go back through the bot. The shop is resolved by the route
-// (TELEGRAM_SHOP_ID, else the first telegram_enabled shop). Secrets live in env, never in git.
+// processMessage; approved draft replies go back through the bot. The shop is TELEGRAM_SHOP_ID, else the
+// one owned telegram_enabled shop (none or several: updates are ignored). Secrets live in env, never in git.
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
@@ -84,7 +84,9 @@ export type TelegramOutcome =
   | { kind: "named"; customer_id: string; name: string }
   | { kind: "message"; customer_id: string; result: ProcessResult };
 
-const cleanName = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 80);
+// Names are echoed back in the welcome and shown in the UI: no control chars or line breaks.
+export const cleanName = (s: string) =>
+  s.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, 80);
 const START = /^\/start(?:@\w+)?(?:\s|$)/i;
 
 export async function handleTelegramUpdate(
@@ -145,6 +147,32 @@ export async function handleTelegramUpdate(
 
   const result = await run(shopId, msg, db);
   return { kind: "message", customer_id: customer.id, result };
+}
+
+/** Webhook entry: resolve the shop, skip a redelivered update_id, then handle the update once. */
+export async function receiveTelegramUpdate(
+  db: Db,
+  update: TelegramUpdate,
+  envShopId: string | undefined,
+  deps: TelegramDeps = {},
+): Promise<TelegramOutcome> {
+  let shopId = envShopId;
+  if (!shopId) {
+    const shops = (
+      await db.query<{ id: string }>(`select id from shops where telegram_enabled and owner_user_id is not null limit 2`)
+    ).rows;
+    if (shops.length !== 1) {
+      console.error(`telegram webhook: ${shops.length ? "several" : "no"} telegram_enabled shops; set TELEGRAM_SHOP_ID`);
+      return { kind: "ignored", reason: "no telegram shop" };
+    }
+    shopId = shops[0].id;
+  }
+  const fresh = await db.query(
+    `insert into telegram_updates (update_id) values ($1) on conflict do nothing returning update_id`,
+    [update.update_id],
+  );
+  if (!fresh.rows.length) return { kind: "ignored", reason: "duplicate update" };
+  return handleTelegramUpdate(shopId, update, db, deps);
 }
 
 /** Send an already-approved draft reply (direction 'out', status 'draft') through Telegram.

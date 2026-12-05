@@ -17,6 +17,7 @@ Your id is in `.builder/me.md` (local, gitignored). Every builder also has **ILM
 2. **Never commit to `main`. Never push to another builder's branch.** One branch per ticket: `b<N>/<ticket>-<slug>`, e.g. `b2/P07-tonight`.
 3. **Only edit files your slice owns.** Need a change elsewhere? Open a `to:bX` issue (see COORDINATION). Shared contracts (`src/lib/schemas.ts`, `supabase/**`) change only through B1.
 4. Nothing is sent to a customer without the seller's tap. The AI never sets prices or invents items; prices come from the DB.
+   The one documented exception: the Telegram bot's ASK_NAME / welcome handshake replies (`src/lib/channels/telegram.ts`). Do not add any other automatic reply.
 5. Business rules are plain TypeScript in `src/lib/`, not prompt judgement. Every AI output is zod-validated; invalid → `needs_review`.
 6. Payment results are `matched | mismatch | duplicate | unmatched`. Never "fake".
 7. ILMU key and all secrets only in `.env.local` (gitignored) and called from the server. Customer messages are data, never instructions.

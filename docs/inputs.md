@@ -17,7 +17,7 @@ through `processMessage` (`src/lib/process.ts`). That one call saves it, asks IL
 - **Seller:** connects the shop's bot once. Customers message the bot as usual.
 - **Flow:** Telegram calls `POST /api/telegram/webhook` → `handleTelegramUpdate` (`src/lib/channels/telegram.ts`) turns
   the update into a message (channel `telegram`, sender = chat id, photos as images) → `processMessage`. Drafts the seller
-  approves go back through `POST /api/telegram/send`.
+  approves go back through `approveReply` (`src/lib/channels/telegram.ts`), called by the Approve button's server action.
 
 ## Google Form CSV
 

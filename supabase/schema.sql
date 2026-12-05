@@ -151,6 +151,11 @@ create table ai_calls (                     -- P30: one row per ILMU call (cost 
 );
 create index on ai_calls (shop_id, created_at);
 
+create table telegram_updates (             -- webhook update_ids already handled; Telegram redelivers on timeouts
+  update_id bigint primary key,
+  received_at timestamptz not null default now()
+);
+
 create table setup_sessions (               -- F17; nothing else is written until Save
   id uuid primary key default gen_random_uuid(),
   shop_id uuid references shops(id),        -- set on Save
@@ -174,6 +179,7 @@ create function is_shop_owner(sid uuid) returns boolean
   $$ select exists (select 1 from shops where id = sid and owner_user_id = auth.uid()) $$;
 
 alter table shops          enable row level security;
+alter table telegram_updates enable row level security;  -- no policies: server (service role) only
 alter table items          enable row level security;
 alter table ingredients    enable row level security;
 alter table recipe_lines   enable row level security;

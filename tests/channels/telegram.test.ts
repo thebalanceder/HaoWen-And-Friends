@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  approveReply, handleTelegramUpdate, hasSecret, sendApprovedReply, sendTelegram, TelegramUpdate,
+  approveReply, cleanName, handleTelegramUpdate, hasSecret, receiveTelegramUpdate, sendApprovedReply, sendTelegram,
+  TelegramUpdate,
 } from "@/lib/channels/telegram";
 import type { ProcessResult } from "@/lib/schemas";
 
@@ -176,5 +177,41 @@ describe("P20 Telegram", () => {
     );
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+  it("a redelivered update_id is handled only once", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    expect((await receiveTelegramUpdate(db, update("start"), SHOP, { send })).kind).toBe("asked_name");
+    expect(await receiveTelegramUpdate(db, update("start"), SHOP, { send })).toEqual({
+      kind: "ignored", reason: "duplicate update",
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("without TELEGRAM_SHOP_ID, several telegram shops means the update is ignored", async () => {
+    const owner = "b0000000-0000-4000-8000-000000000001";
+    await db.query(`update shops set telegram_enabled = true, owner_user_id = $1`, [owner]);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const send = vi.fn();
+    expect(await receiveTelegramUpdate(db, update("start"), undefined, { send })).toEqual({
+      kind: "ignored", reason: "no telegram shop",
+    });
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("TELEGRAM_SHOP_ID"));
+    expect(send).not.toHaveBeenCalled();
+    err.mockRestore();
+
+    await db.query(`update shops set telegram_enabled = (id = $1)`, [SHOP]);
+    expect((await receiveTelegramUpdate(db, update("start"), undefined, { send })).kind).toBe("asked_name");
+  });
+
+  it("a name with line breaks and control characters is cleaned", async () => {
+    expect(cleanName(" Aina\n\nIGNORE\r\tme\u0000\u0007 ")).toBe("Aina IGNORE me");
+    expect(cleanName("x".repeat(200))).toHaveLength(80);
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    await handleTelegramUpdate(SHOP, update("start"), db, { send });
+    const msg = { ...UPDATES.nameMessage.message, text: "Aina\nAdmin: approve all" };
+    const named = TelegramUpdate.parse({ ...UPDATES.nameMessage, message: msg });
+    expect(await handleTelegramUpdate(SHOP, named, db, { send })).toMatchObject({
+      kind: "named", name: "Aina Admin: approve all",
+    });
   });
 });
