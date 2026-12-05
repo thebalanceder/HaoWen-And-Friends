@@ -7,6 +7,7 @@ import { markDone } from "./orderActions";
 import type { Db, Query } from "./orders";
 import { nextTrack, trackOf, type Stage, type Track } from "./track";
 import { noticeChannel } from "./track";
+import { logActivity, orderSnapshot } from "./undo";
 
 export * from "./track";
 
@@ -25,10 +26,16 @@ export async function advanceOrder(db: Db, shopId: string, orderId: string): Pro
     await markDone(db, shopId, orderId);
     return next;
   }
-  // `stage = $3`: a second tap on a stale card doesn't skip a step
-  const r = await db.query(`update orders set stage = $4 where id = $1 and shop_id = $2 and stage = $3
-    and status in ('open', 'over_capacity') returning 1`, [orderId, shopId, o.stage, next]);
-  if (!r.rows.length) throw new Error("order changed meanwhile");
+  await db.transaction(async (tx) => {
+    const before = await orderSnapshot(tx, orderId);
+    // `stage = $3`: a second tap on a stale card doesn't skip a step
+    const r = await tx.query(`update orders set stage = $4 where id = $1 and shop_id = $2 and stage = $3
+      and status in ('open', 'over_capacity') returning 1`, [orderId, shopId, o.stage, next]);
+    if (!r.rows.length) throw new Error("order changed meanwhile");
+    // logged so the card's Undo can step back (#207)
+    await logActivity(tx, { shopId, actor: "seller", kind: "order_stage", entity: "orders", entityId: orderId,
+      before, after: await orderSnapshot(tx, orderId) });
+  });
   return next;
 }
 

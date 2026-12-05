@@ -55,6 +55,19 @@ describe("status steps", () => {
     expect(await row(AINA_ORDER)).toMatchObject({ status: "open", stage: "ready" }); // back to Ready
   });
 
+  it("a status step can be undone, one step at a time, and the track link stays the same (#207)", async () => {
+    const token = (await row(AINA_ORDER)).track_token;
+    await advanceOrder(db, KUIH, AINA_ORDER);
+    await advanceOrder(db, KUIH, AINA_ORDER);
+    const steps = (await db.query<{ id: number }>(
+      `select id from activity_log where kind = 'order_stage' and entity_id = $1 order by id desc`, [AINA_ORDER])).rows;
+    expect(steps).toHaveLength(2);
+    await undo(db, KUIH, steps[0].id);
+    expect(await row(AINA_ORDER)).toMatchObject({ status: "open", stage: "preparing", track_token: token });
+    await undo(db, KUIH, steps[1].id);
+    expect(await row(AINA_ORDER)).toMatchObject({ status: "open", stage: "received", track_token: token });
+  });
+
   it("refuses closed orders, other shops' orders and bad ids", async () => {
     await expect(advanceOrder(db, KUIH, AINA_CANCELLED)).rejects.toThrow();
     await expect(advanceOrder(db, KUIH, OTHER_ORDER)).rejects.toThrow();

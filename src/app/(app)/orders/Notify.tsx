@@ -14,8 +14,8 @@ const justChanged = new Set<string>();
 export const markChanged = (orderId: string) => justChanged.add(orderId);
 
 /** "Notify customer": an editable status notice, sent the customer's way. Nothing goes out without the seller's tap. */
-export function Notify({ orderId, channel, phone, text: drafted, customerLink, emailReady, lang }: {
-  orderId: string; channel: NoticeChannel; phone: string | null; text: string; customerLink: string; emailReady: boolean; lang: Lang;
+export function Notify({ orderId, channel, phone, text: drafted, link, emailReady, lang }: {
+  orderId: string; channel: NoticeChannel; phone: string | null; text: string; link: string; emailReady: boolean; lang: Lang;
 }) {
   const s = (k: StringKey) => t(lang, k);
   const editId = useId();
@@ -86,7 +86,7 @@ export function Notify({ orderId, channel, phone, text: drafted, customerLink, e
         </Button>
       </div>
       <p aria-live="polite" className={`text-sm ${note === "notify.failed" ? "text-bad" : ""}`}>{note ? s(note) : ""}</p>
-      <a href={customerLink} target="_blank" rel="noopener noreferrer" className="text-sm break-all text-muted underline underline-offset-4">
+      <a href={link} target="_blank" rel="noopener noreferrer" className="text-sm break-all text-muted underline underline-offset-4">
         {s("notify.link")}
       </a>
     </div>

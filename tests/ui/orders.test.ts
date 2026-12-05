@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OrderFixes } from "@/app/(app)/orders/fix";
 import { fixOrder, loadOrders } from "@/app/(app)/orders/orders";
 import type { Db } from "@/lib/orders";
+import { advanceOrder } from "@/lib/tracker";
 import { undo } from "@/lib/undo";
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
@@ -138,6 +139,14 @@ describe("Orders: what Undo would undo (#157)", () => {
     const back = await find(BEN);
     expect(back.status).toBe("open");
     expect(back.undo).toMatchObject({ kind: "order_changed" });
+  });
+
+  it("a status tap offers Undo status; undoing it goes back a step (#207)", async () => {
+    await advanceOrder(db, KUIH, AINA);
+    const card = await find(AINA);
+    expect(card).toMatchObject({ track: "preparing", undo: { kind: "order_stage" } });
+    await undo(db, KUIH, card.undo!.id);
+    expect(await find(AINA)).toMatchObject({ track: "received", undo: null });
   });
 
   it("an order the AI made is not offered for undo (Cancel does that job)", async () => {
