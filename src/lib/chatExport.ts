@@ -1,5 +1,31 @@
 // P11: WhatsApp chat export (.txt) parser. Pure, no LLM. Handles Android and iPhone formats.
+import { inflateRawSync } from "node:zlib";
 import type { NormalizedMessage } from "./schemas";
+
+/** The chat .txt inside a WhatsApp export .zip (iPhone: _chat.txt), via the zip's central directory. Null: no .txt or a broken zip. */
+export function chatFromZip(zip: Buffer): string | null {
+  try {
+    const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    if (end < 0) return null;
+    let p = zip.readUInt32LE(end + 16);
+    for (let i = zip.readUInt16LE(end + 10); i > 0 && zip.readUInt32LE(p) === 0x02014b50; i--) {
+      const method = zip.readUInt16LE(p + 10), size = zip.readUInt32LE(p + 20), nameLen = zip.readUInt16LE(p + 28);
+      const name = zip.toString("utf8", p + 46, p + 46 + nameLen);
+      if (/\.txt$/i.test(name) && !name.startsWith("__MACOSX")) {
+        const local = zip.readUInt32LE(p + 42);
+        const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+        const data = zip.subarray(start, start + size);
+        if (method === 0) return data.toString("utf8");
+        if (method !== 8) return null;
+        return inflateRawSync(data, { maxOutputLength: 20_000_000 }).toString("utf8"); // a zip bomb stops here
+      }
+      p += 46 + nameLen + zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32);
+    }
+    return null;
+  } catch {
+    return null; // truncated or not a zip
+  }
+}
 
 // Android: "1/12/26, 9:01 pm - Aina: hi"   iPhone: "[1/12/26, 9:01:05 PM] Aina: hi"
 const HEAD =

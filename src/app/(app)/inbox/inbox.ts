@@ -1,6 +1,8 @@
 // P06 Inbox data layer. Plain functions over a Db so tests run on PGlite; actions.ts wires in serverDb().
 import { formRowsToMessages, MAX_CSV_ROWS, parseCsv } from "@/lib/formCsv";
 import { splitPaste } from "@/lib/paste";
+import { chatFromZip, parseChatExport } from "@/lib/chatExport";
+import { importScreenshot } from "@/lib/screenshot";
 import { processMessage, retryMessage } from "@/lib/process";
 import { unseen, type Db } from "@/lib/orders";
 import { Label, NormalizedMessage, type Channel, type MessageStatus } from "@/lib/schemas";
@@ -98,6 +100,33 @@ export async function importCsv(db: Db, shopId: string, csv: string, now: Date, 
   const fresh = await unseen(db, shopId, rows);
   if (fresh.length > MAX_CSV_ROWS) return "too_many_rows" as const; // before any paid call
   return { ...(await ingest(db, shopId, fresh, process)), skipped: rows.length - fresh.length };
+}
+
+/** A WhatsApp chat export (.txt, or the .zip iPhone makes) → the customers' messages, minus ones already in, through `ingest`.
+ *  `me`: the seller's own name in the chat, left out. Not given and more than one sender → "pick" so the seller says which is her. */
+export async function importExport(db: Db, shopId: string, file: Buffer, me: string | undefined, now: Date, process: Process = processMessage) {
+  const zip = file.length >= 4 && file.readUInt32LE(0) === 0x04034b50;
+  const text = zip ? chatFromZip(file) : file.toString("utf8");
+  if (text === null) return "bad_file" as const;
+  // shortcut: only the last 14 days; older lines are past orders. Widen if sellers ask for history.
+  const all = parseChatExport(text, new Date(now.getTime() - 14 * 86400_000).toISOString());
+  const senders = [...new Set(all.map((m) => m.sender ?? ""))];
+  if (!me?.trim() && senders.length > 1) return { pick: senders };
+  const rows = all.filter((m) => m.sender !== me?.trim());
+  if (rows.length === 0) return null;
+  const fresh = await unseen(db, shopId, rows);
+  if (fresh.length > MAX_CSV_ROWS) return "too_many_rows" as const; // before any paid call
+  return { ...(await ingest(db, shopId, fresh, process)), skipped: rows.length - fresh.length };
+}
+
+/** A chat screenshot (data URL) → the vision read, each customer bubble through processMessage. Null: no customer bubbles. */
+export async function importShot(db: Db, shopId: string, image: string, now: Date) {
+  const date = new Date(now.getTime() + MYT).toISOString().slice(0, 10); // screenshots show times only: today in Malaysia
+  const res = await importScreenshot(shopId, image, db, { date });
+  if (res.length === 0) return null;
+  const paused = res.filter((r) => r.status === "ai_paused");
+  const noCredit = paused.filter((r) => r.review_reason === "no_credit").length;
+  return { ok: res.length - paused.length, failed: 0, paused: paused.length, noCredit, skipped: 0 };
 }
 
 export type InboxMessage = {

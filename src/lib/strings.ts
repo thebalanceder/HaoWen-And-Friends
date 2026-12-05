@@ -117,10 +117,14 @@ const dict = {
   "paste.empty": { ms: "Tiada mesej untuk ditampal.", en: "Nothing to paste." },
   "paste.needs_sender": { ms: "Pilih daripada siapa dulu.", en: "Pick who it's from first." },
   "paste.error": { ms: "Tak dapat simpan. Cuba lagi.", en: "Couldn't save. Try again." },
-  "csv.label": { ms: "Muat naik CSV (Google Form)", en: "Upload CSV (Google Form)" },
-  "csv.hint": { ms: "Helaian jawapan: Fail > Muat turun > CSV. Baris yang sudah diimport dilangkau.", en: "Responses sheet: File > Download > CSV. Rows already imported are skipped." },
   "csv.skipped": { ms: "sudah ada, dilangkau.", en: "already in, skipped." },
   "csv.empty": { ms: "Tiada baris pesanan dalam fail ini.", en: "No order rows in this file." },
+  "upload.label": { ms: "Muat naik tangkapan skrin, eksport chat atau CSV", en: "Upload a screenshot, chat export or CSV" },
+  "upload.hint": { ms: "Tangkapan skrin chat WhatsApp, fail eksport chat (.txt atau .zip, tanpa media), atau CSV Google Form. Mesej yang sudah ada dilangkau.", en: "A WhatsApp chat screenshot, a chat export file (.txt or .zip, without media), or a Google Form CSV. Messages already in are skipped." },
+  "upload.too_big": { ms: "Fail terlalu besar (maks 3 MB). Untuk eksport chat, pilih Tanpa media.", en: "File too big (max 3 MB). For a chat export, pick Without media." },
+  "upload.bad_file": { ms: "Fail ini tak dapat dibaca. Cuba tangkapan skrin PNG/JPG atau fail eksport chat.", en: "Couldn't read this file. Try a PNG/JPG screenshot or a chat export file." },
+  "upload.empty": { ms: "Tiada mesej pelanggan dalam fail ini.", en: "No customer messages in this file." },
+  "upload.pick_me": { ms: "Yang mana nama anda dalam chat ini? Mesej anda tidak dimasukkan.", en: "Which name is you in this chat? Your own messages are left out." },
   "csv.too_many": { ms: "Terlalu banyak baris baharu (maks 200). Pecahkan fail dan cuba lagi.", en: "Too many new rows (max 200). Split the file and try again." },
 
   // inbox: messages

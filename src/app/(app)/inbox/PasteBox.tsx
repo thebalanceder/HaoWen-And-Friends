@@ -7,6 +7,7 @@ import { Icon } from "@/components/Icon";
 import { splitPaste } from "@/lib/paste";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import type { CsvImportResult } from "@/app/api/import/csv/route";
+import type { ChatImportResult } from "@/app/api/import/chat/route";
 import { pasteMessages, type PasteResult } from "./actions";
 
 const field =
@@ -25,23 +26,40 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
   const [result, setResult] = useState<PasteResult | null>(null);
   const [pending, start] = useTransition();
   const [csvNote, setCsvNote] = useState("");
+  // a chat export with several names: which one is the seller (her own lines are left out)
+  const [pick, setPick] = useState<{ file: File; senders: string[] } | null>(null);
 
-  // Google Form CSV: read the file here, import on the server; the result shows in the same status line
-  const upload = (file: File) =>
+  // One file input: Google Form CSV, a chat screenshot, or a WhatsApp chat export (.txt/.zip). Imported on the server;
+  // the result shows in the same status line.
+  const upload = (file: File, me?: string) =>
     start(async () => {
       setResult(null);
-      let r: CsvImportResult;
+      setPick(null);
+      const csv = /\.csv$/i.test(file.name) || file.type === "text/csv";
+      let r: CsvImportResult | ChatImportResult;
       try {
-        const res = await fetch("/api/import/csv", {
-          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ csv: await file.text() }),
-        });
-        r = await res.json();
+        if (file.size > 3_000_000) r = { ok: false, error: "too_big" };
+        else {
+          const body = csv ? { csv: await file.text() }
+            : file.type.startsWith("image/") ? { kind: "screenshot", file: await dataUrl(file) }
+            : { kind: "export", file: await dataUrl(file), me };
+          const res = await fetch(csv ? "/api/import/csv" : "/api/import/chat", {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+          });
+          r = await res.json();
+        }
       } catch (e) {
-        console.error("csv: request failed", e);
+        console.error("upload: request failed", e);
         r = { ok: false, error: "save_failed" };
       }
+      if (!r.ok && r.error === "pick_seller") {
+        setPick({ file, senders: r.senders });
+        setCsvNote(s("upload.pick_me"));
+        return;
+      }
       if (r.ok) router.refresh();
-      setCsvNote(!r.ok ? s(r.error === "empty" ? "csv.empty" : r.error === "too_many_rows" ? "csv.too_many" : "paste.error")
+      setCsvNote(!r.ok ? s(r.error === "empty" ? (csv ? "csv.empty" : "upload.empty") : r.error === "too_many_rows" ? "csv.too_many"
+        : r.error === "too_big" ? "upload.too_big" : r.error === "bad_file" ? "upload.bad_file" : "paste.error")
         : [message(r, s), r.skipped ? `${r.skipped} ${s("csv.skipped")}` : ""].filter(Boolean).join(" "));
     });
 
@@ -159,12 +177,12 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
       </Button>
 
       <div className="grid gap-1 border-t border-hairline pt-3">
-        <label htmlFor={ids.csv} className="font-semibold">{s("csv.label")}</label>
-        <p id={ids.csvHint} className="text-sm text-muted">{s("csv.hint")}</p>
+        <label htmlFor={ids.csv} className="font-semibold">{s("upload.label")}</label>
+        <p id={ids.csvHint} className="text-sm text-muted">{s("upload.hint")}</p>
         <input
           id={ids.csv}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,text/csv,image/png,image/jpeg,image/webp,.txt,text/plain,.zip,application/zip"
           aria-describedby={ids.csvHint}
           disabled={pending}
           onChange={(e) => {
@@ -174,6 +192,21 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
           }}
           className="min-h-11 cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border file:border-muted file:bg-surface file:px-4 file:font-semibold file:text-text"
         />
+        {pick ? (
+          <div className="flex flex-wrap gap-2 pt-2">
+            {pick.senders.map((n) => (
+              <button
+                key={n}
+                type="button"
+                disabled={pending}
+                onClick={() => upload(pick.file, n)}
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-hairline bg-surface px-4 font-semibold transition-colors duration-[120ms] hover:bg-raised"
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <p role="status" className="text-sm empty:hidden">
@@ -182,6 +215,14 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
     </form>
   );
 }
+
+const dataUrl = (file: File) =>
+  new Promise<string>((ok, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => ok(String(reader.result));
+    reader.onerror = () => fail(reader.error);
+    reader.readAsDataURL(file);
+  });
 
 function message(r: PasteResult, s: (k: StringKey) => string): string {
   if (!r.ok) return s(r.error === "empty" ? "paste.empty" : r.error === "needs_sender" ? "paste.needs_sender" : "paste.error");
