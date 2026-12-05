@@ -1,4 +1,4 @@
-// F11 daily capacity (plain TS rule): per item, the qty of all non-cancelled orders picked up on the same
+// F11 daily capacity (plain TS rule): per item, the qty of all open orders (plus the one being checked) picked up on the same
 // Malaysia day must not exceed items.daily_capacity (null = unlimited). The order that goes over is flagged.
 import type { Query } from "./orders";
 
@@ -22,7 +22,8 @@ export async function applyCapacity(q: Query, orderId: string): Promise<{ items:
     join order_lines l on l.order_id = o.id
     join items i on i.id = l.item_id and i.daily_capacity is not null
     join order_lines l2 on l2.item_id = i.id
-    join orders o2 on o2.id = l2.order_id and o2.status <> 'cancelled'
+    join orders o2 on o2.id = l2.order_id
+      and (o2.status not in ('cancelled', 'over_capacity') or o2.id = o.id) -- waiting orders don't hold room (#204)
       and (o2.pickup_at ${KL})::date = (o.pickup_at ${KL})::date
     where o.id = $1 and o.pickup_at is not null
     group by i.id, o.pickup_at order by i.name`, [orderId]);
@@ -34,8 +35,7 @@ export async function applyCapacity(q: Query, orderId: string): Promise<{ items:
 }
 
 /** After `orderId` frees room on its pickup day (cancel, reduce), re-check that day's waiting orders in pickup order (#159).
- *  shortcut: every live order counts toward the day, so two waiting orders that only fit one at a time both stay waiting;
- *  count only earlier-picked orders if sellers hit this. */
+ *  Waiting orders don't count toward the day, so each one reopened here takes room before the next is checked. */
 export async function recheckDay(q: Query, orderId: string): Promise<void> {
   const { rows } = await q.query<{ id: string }>(`
     select w.id from orders o

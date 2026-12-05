@@ -2,6 +2,7 @@
 // change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
 import { applyCapacity, recheckDay } from "./capacity";
 import { offer, suggestItems } from "./suggest";
+import { stripSummary } from "./replies";
 import { ShopStatus, type AiResult, type NormalizedMessage } from "./schemas";
 
 /** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
@@ -205,7 +206,9 @@ export async function similarReplies(q: Query, shopId: string, text: string, k =
       join messages r on r.id = a.entity_id and r.shop_id = $1
       join messages m on m.id = r.reply_to and m.shop_id = $1
       where a.shop_id = $1 and a.kind = 'reply_sent' and a.entity = 'messages' and r.text is not null and m.text % $2
-      order by similarity(m.text, $2) desc, a.id desc limit $3`, [shopId, text, k])).rows;
+      order by similarity(m.text, $2) desc, a.id desc limit $3`, [shopId, text, k])).rows
+      // a "we'll check" fallback would teach the model to stall; the DB summary lines it would copy (board #1)
+      .filter((r) => !r.reply.startsWith(DRAFT_FALLBACK)).map((r) => ({ ...r, reply: stripSummary(r.reply) }));
   };
   return "transaction" in q ? (q as Db).transaction(run) : run(q); // inside a caller's transaction the setting lasts until it ends
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { buttonClass } from "@/components/Button";
 import { Card, CardHead } from "@/components/Card";
@@ -11,11 +11,13 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusChip, toneClass } from "@/components/StatusChip";
 import { serverDb } from "@/lib/serverDb";
 import { t, type Lang, type StringKey } from "@/lib/strings";
+import { emailReady, noticeText, STAGES, type Stage, type Track } from "@/lib/tracker";
 import { AutoRefresh } from "../inbox/AutoRefresh";
 import { pickup, rm } from "../inbox/format";
 import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
 import { byPickupDay, dayName, pickupTime, type DayGroup } from "./days";
+import { Notify } from "./Notify";
 import { OrderButtons } from "./OrderButtons";
 import { UndoButton } from "./UndoButton";
 import { loadOrders, type OrderView } from "./orders";
@@ -32,12 +34,23 @@ async function load(shopId: string) {
   }
 }
 
-export default async function OrdersPage() {
+/** What every card needs to offer a status notice. */
+type Ctx = { lang: Lang; shop: string; origin: string; emailOn: boolean };
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
   const lang = toLang((await cookies()).get(LANG_COOKIE)?.value);
   const s = (k: StringKey) => t(lang, k);
   const data = await load(await currentShopId());
+  const h = await headers();
+  const ctx: Ctx = {
+    lang, shop: data?.shop ?? "", emailOn: emailReady(),
+    origin: `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000"}`,
+  };
+  const want = (await searchParams).stage;
+  const stage = STAGES.find((x) => x === want) ?? null;
   const now = new Date();
-  const days = data ? byPickupDay(data.live, now) : [];
+  const counts = Object.fromEntries(STAGES.map((x) => [x, data?.live.filter((o) => o.track === x).length ?? 0])) as Record<Stage, number>;
+  const days = data ? byPickupDay(stage ? data.live.filter((o) => o.track === stage) : data.live, now) : [];
   const total = days.reduce((sum, d) => Math.round(sum * 100 + d.total * 100) / 100, 0);
 
   return (
@@ -65,7 +78,10 @@ export default async function OrdersPage() {
         />
       ) : (
         <>
-          {days.length === 0 ? (
+          {data.live.length ? <StageFilter stage={stage} counts={counts} total={data.live.length} lang={lang} /> : null}
+          {days.length === 0 && stage ? (
+            <p className="text-muted">{s("track.none")}</p>
+          ) : days.length === 0 ? (
             <EmptyState
               icon="list"
               title={s("orders.empty")}
@@ -81,7 +97,7 @@ export default async function OrdersPage() {
             // One stack under 1024 px; from 1024, one column per pickup day (wrapping, so sticky headers keep working).
             <div className="grid gap-8 lg:grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] lg:items-start lg:gap-6">
               {days.map((d) => (
-                <DayColumn key={d.key ?? "none"} day={d} lang={lang} />
+                <DayColumn key={d.key ?? "none"} day={d} ctx={ctx} />
               ))}
             </div>
           )}
@@ -92,7 +108,7 @@ export default async function OrdersPage() {
               <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] lg:gap-6">
                 {data.closed.map((o) => (
                   <li key={o.id} className="grid">
-                    <ClosedOrder order={o} lang={lang} />
+                    <ClosedOrder order={o} ctx={ctx} />
                   </li>
                 ))}
               </ul>
@@ -112,7 +128,48 @@ function dayLabel(d: DayGroup, lang: Lang): string {
   return dayName(d.key, lang);
 }
 
-function DayColumn({ day, lang }: { day: DayGroup; lang: Lang }) {
+function StageFilter({ stage, counts, total, lang }: { stage: Stage | null; counts: Record<Stage, number>; total: number; lang: Lang }) {
+  const chip = (href: string, label: string, n: number, on: boolean) => (
+    <Link key={href} href={href} aria-current={on ? "page" : undefined} scroll={false}
+      className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-semibold ${on ? "border-text bg-text text-canvas" : "border-hairline bg-surface"}`}>
+      {label}
+      <span className="tabular-nums opacity-75">{n}</span>
+    </Link>
+  );
+  return (
+    <nav aria-label={t(lang, "track.filter")} className="flex flex-wrap gap-2">
+      {chip("/orders", t(lang, "track.all"), total, stage === null)}
+      {STAGES.map((x) => chip(`/orders?stage=${x}`, t(lang, `track.${x}`), counts[x], stage === x))}
+    </nav>
+  );
+}
+
+const TRACK_TONE: Record<Track, string> = {
+  received: toneClass.plain, preparing: toneClass.wait, ready: toneClass.ok, collected: toneClass.ok, cancelled: toneClass.plain,
+};
+function TrackChip({ track, lang }: { track: Track; lang: Lang }) {
+  return (
+    <span className={`inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-full border px-3 pl-2 text-sm font-semibold ${TRACK_TONE[track]}`}>
+      <Icon name={track === "cancelled" ? "x" : track === "received" ? "inbox" : track === "preparing" ? "clock" : "check"} className="size-4" />
+      {t(lang, `track.${track}`)}
+    </span>
+  );
+}
+
+function OrderNotify({ order, ctx }: { order: OrderView; ctx: Ctx }) {
+  const url = `${ctx.origin}/track/${order.trackToken}`;
+  return (
+    <Notify
+      key={`${order.id}-${order.track}`} // a new step starts a fresh message
+      orderId={order.id} channel={order.notice} phone={order.phone} emailReady={ctx.emailOn} lang={ctx.lang}
+      customerLink={`${ctx.origin}/track/${order.customerToken}`}
+      text={noticeText({ customer: order.customer, shop: ctx.shop, track: order.track, url }, ctx.lang)}
+    />
+  );
+}
+
+function DayColumn({ day, ctx }: { day: DayGroup; ctx: Ctx }) {
+  const { lang } = ctx;
   const id = `day-${day.key ?? "none"}`;
   const late = day.orders.filter((o) => o.late).length;
   return (
@@ -133,7 +190,7 @@ function DayColumn({ day, lang }: { day: DayGroup; lang: Lang }) {
       <ul className="grid gap-3">
         {day.orders.map((o) => (
           <li key={o.id} className="grid">
-            <LiveOrder order={o} late={o.late} lang={lang} />
+            <LiveOrder order={o} late={o.late} ctx={ctx} />
           </li>
         ))}
       </ul>
@@ -141,7 +198,8 @@ function DayColumn({ day, lang }: { day: DayGroup; lang: Lang }) {
   );
 }
 
-function LiveOrder({ order, late, lang }: { order: OrderView; late: boolean; lang: Lang }) {
+function LiveOrder({ order, late, ctx }: { order: OrderView; late: boolean; ctx: Ctx }) {
+  const { lang } = ctx;
   const s = (k: StringKey) => t(lang, k);
   return (
     <Card className={late ? "border-bad/45" : order.change ? "border-change/40" : ""}>
@@ -180,6 +238,7 @@ function LiveOrder({ order, late, lang }: { order: OrderView; late: boolean; lan
             {s("orders.late")}
           </span>
         ) : null}
+        <TrackChip track={order.track} lang={lang} />
         <StatusChip kind="pay" value={order.payStatus} lang={lang} />
         {order.status === "over_capacity" ? <StatusChip kind="order" value="over_capacity" lang={lang} /> : null}
         {order.changed && !order.change ? (
@@ -189,14 +248,16 @@ function LiveOrder({ order, late, lang }: { order: OrderView; late: boolean; lan
           </span>
         ) : null}
       </div>
-      <OrderButtons orderId={order.id} lang={lang} />
+      <OrderButtons orderId={order.id} track={order.track} lang={lang} />
+      <OrderNotify order={order} ctx={ctx} />
       {order.undo ? <UndoButton key={order.undo.id} target={order.undo} lang={lang} /> : null}
     </Card>
   );
 }
 
 // Closed: muted, with its chip. No strike-through, so the names stay readable.
-function ClosedOrder({ order, lang }: { order: OrderView; lang: Lang }) {
+function ClosedOrder({ order, ctx }: { order: OrderView; ctx: Ctx }) {
+  const { lang } = ctx;
   return (
     <Card className="bg-canvas text-muted">
       <CardHead
@@ -208,6 +269,7 @@ function ClosedOrder({ order, lang }: { order: OrderView; lang: Lang }) {
         <span className="min-w-0 break-words">{order.lines.map((l) => `${l.qty} × ${l.item}`).join(", ")}</span>
         <span className="tabular-nums">{rm(order.total)}</span>
       </p>
+      <OrderNotify order={order} ctx={ctx} />
       {order.undo ? <UndoButton key={order.undo.id} target={order.undo} lang={lang} /> : null}
     </Card>
   );
