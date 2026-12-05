@@ -156,6 +156,12 @@ create table telegram_updates (             -- webhook update_ids already handle
   received_at timestamptz not null default now()
 );
 
+create table telegram_chats (               -- which shop a Telegram chat belongs to, set by the seller's t.me link
+  chat_id text primary key,
+  shop_id uuid not null references shops(id) on delete cascade,
+  linked_at timestamptz not null default now()
+);
+
 create table setup_sessions (               -- F17; nothing else is written until Save
   id uuid primary key default gen_random_uuid(),
   shop_id uuid references shops(id),        -- set on Save
@@ -180,6 +186,7 @@ create function is_shop_owner(sid uuid) returns boolean
 
 alter table shops          enable row level security;
 alter table telegram_updates enable row level security;  -- no policies: server (service role) only
+alter table telegram_chats enable row level security;    -- no policies: server (service role) only
 alter table items          enable row level security;
 alter table ingredients    enable row level security;
 alter table recipe_lines   enable row level security;

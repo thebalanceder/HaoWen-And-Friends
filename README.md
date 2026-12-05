@@ -251,7 +251,7 @@ pnpm dev          # http://localhost:3000
 | `CRON_SECRET` | server only | Demo cleanup cron |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_SHOP_ID` | server only | Optional Telegram bot |
 
-To turn on the Telegram bot, set the three Telegram variables and redeploy, then point the bot at `https://<your-domain>/api/telegram/webhook` with `setWebhook`.
+To turn on the Telegram bot, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` and redeploy, then point the bot at `https://<your-domain>/api/telegram/webhook` with `setWebhook`. Each seller then copies their own `t.me/<bot>?start=<shop id>` link from Shop settings; a customer who opens it is tied to that shop and their messages reach its Inbox. `TELEGRAM_SHOP_ID` is only the fallback for chats that never opened a seller's link.
 
 ## Quality
 
