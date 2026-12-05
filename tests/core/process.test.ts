@@ -117,6 +117,50 @@ describe("processMessage", () => {
     expect(await one(`select kind from activity_log where entity_id = $1`, [BEN_ORDER])).toEqual({ kind: "order_cancelled" });
   });
 
+  describe("#208: cancel one item, tukar jadi", () => {
+    /** Aina (seed: one open order, seri muka x2) sends `text`; the mocked model reads it as `ai`. */
+    const say = async (text: string, ai: Record<string, unknown>) => {
+      vi.mocked(callJson).mockResolvedValueOnce({ lines: [], pickup: null, payment_method: null, change: null, confidence: 0.9, draft: "Baik kak, dah catat ye 😊", ...ai });
+      return ProcessResult.parse(await processMessage(KUIH, { sender: "Aina", text, sent_at: "2026-12-01T21:10:00+08:00", channel: "paste" }, db));
+    };
+    const addLapis = () => say("tambah 4 kotak lapis", { label: "change", lines: [{ item: "lapis", qty: 4 }], change: { op: "add_item", target: { item: null, pickup: null } } });
+    const status = async () => (await one<{ status: string }>(`select status from orders where id = $1`, [AINA_ORDER]))!.status;
+
+    it("cancel naming one item drops only that item", async () => {
+      await addLapis();
+      const res = await say("sorry kak, cancel order lapis tadi ye", { label: "cancel", change: { op: "remove_item", target: { item: "lapis", pickup: null } } });
+      expect(res).toMatchObject({ status: "processed", order_id: AINA_ORDER });
+      expect(await status()).toBe("open");
+      expect(await lines(AINA_ORDER)).toEqual([["Seri muka", 2, 12]]);
+    });
+
+    it("cancel naming an item not in the order needs a look, nothing changed", async () => {
+      await addLapis();
+      const res = await say("cancel karipap", { label: "cancel", lines: [{ item: "karipap", qty: 1 }] });
+      expect(res).toMatchObject({ status: "needs_review", review_reason: "unclear_change" });
+      expect(await status()).toBe("open");
+      expect(await lines(AINA_ORDER)).toEqual([["Kuih lapis", 4, 10], ["Seri muka", 2, 12]]);
+    });
+
+    it("cancel naming the order's only item still cancels the order", async () => {
+      await say("cancel seri muka", { label: "cancel", change: { op: "remove_item", target: { item: "seri muka", pickup: null } } });
+      expect(await status()).toBe("cancelled");
+    });
+
+    it("tukar jadi a new item replaces the order's one item", async () => {
+      const res = await say("eh tukar jadi 4 kotak lapis ye kak", { label: "change", lines: [{ item: "lapis", qty: 4 }], change: { op: "add_item", target: { item: null, pickup: null } } });
+      expect(res).toMatchObject({ status: "processed", order_id: AINA_ORDER });
+      expect(await lines(AINA_ORDER)).toEqual([["Kuih lapis", 4, 10]]);
+    });
+
+    it("tukar jadi a new item on a 2-item order needs a look, nothing changed", async () => {
+      await addLapis();
+      const res = await say("tukar jadi 10 karipap", { label: "change", lines: [{ item: "karipap", qty: 10 }], change: { op: "set_qty", target: { item: null, pickup: null } } });
+      expect(res).toMatchObject({ status: "needs_review", review_reason: "unclear_change" });
+      expect(await lines(AINA_ORDER)).toEqual([["Kuih lapis", 4, 10], ["Seri muka", 2, 12]]);
+    });
+  });
+
   it("an order item the customer never wrote is unknown, not guessed (eval M11: bahulu -> Kuih lapis)", async () => {
     const f = fx("new-order-lapis.json");
     vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, label: "order", lines: [{ item: "Kuih lapis", qty: 2 }] });
