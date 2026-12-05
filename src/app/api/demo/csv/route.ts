@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { formRowsToMessages, MAX_CSV_ROWS, parseCsv } from "@/lib/formCsv";
 import { processMessage } from "@/lib/process";
 import { serverDb } from "@/lib/serverDb";
+import { saveFormEmails } from "@/lib/tracker";
 import { fail, ownShop } from "../own";
 
 export const maxDuration = 60; // one ILMU call per row, run side by side
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
   const recent = rows.slice(0, 20).map((m, i, all) => ({ ...m, sent_at: new Date(now.getTime() - (all.length - i) * 60_000).toISOString() }));
   try {
     const results = await Promise.all(recent.map((m) => processMessage(own.shop.id, m, serverDb())));
+    await saveFormEmails(serverDb(), own.shop.id, recent);
     return NextResponse.json({ results });
   } catch (e) {
     console.error("demo: csv failed", e);

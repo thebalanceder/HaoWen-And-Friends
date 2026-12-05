@@ -1,0 +1,175 @@
+// Order tracker on real Postgres (PGlite + schema.sql + seed.sql): steps, notices per channel, the public track view.
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  advanceOrder, loadTrack, nextTrack, noticeChannel, noticeText, saveFormEmails, sendNotice, trackOf, type NoticeDeps,
+} from "@/lib/tracker";
+import { undo } from "@/lib/undo";
+
+const KUIH = "a0000000-0000-4000-8000-000000000001";
+const OTHER_SHOP = "a0000000-0000-4000-8000-000000000051";
+const AINA = "d0000000-0000-4000-8000-000000000001";
+const AINA_ORDER = "f0000000-0000-4000-8000-000000000002"; // open, seri muka x2
+const AINA_CANCELLED = "f0000000-0000-4000-8000-000000000003";
+const OTHER_ORDER = "f0000000-0000-4000-8000-000000000051"; // another shop's open order
+
+const SUPABASE_STUB = `
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+`;
+
+let db: PGlite;
+const one = async <T = any>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0];
+const row = (id: string) => one<{ status: string; stage: string; track_token: string }>(`select status, stage, track_token from orders where id = $1`, [id]);
+const deps = (ready = true) => ({ telegram: vi.fn(async () => ({})), email: vi.fn(async () => ({})), emailReady: () => ready }) satisfies NoticeDeps;
+
+beforeEach(async () => {
+  db = new PGlite();
+  await db.exec(SUPABASE_STUB);
+  await db.exec(readFileSync("supabase/schema.sql", "utf8"));
+  await db.exec(readFileSync("supabase/seed.sql", "utf8"));
+}, 60_000);
+afterEach(async () => { await db?.close(); });
+
+describe("status steps", () => {
+  it("Received → Preparing → Ready → Collected, nothing after Collected or Cancelled", () => {
+    expect(["received", "preparing", "ready", "collected", "cancelled"].map((t) => nextTrack(t as never)))
+      .toEqual(["preparing", "ready", "collected", null, null]);
+    expect(trackOf("open", "ready")).toBe("ready");
+    expect(trackOf("over_capacity", "received")).toBe("received");
+    expect(trackOf("done", "ready")).toBe("collected");
+    expect(trackOf("cancelled", "preparing")).toBe("cancelled");
+  });
+
+  it("one tap per step; the last tap marks it collected through markDone (undoable)", async () => {
+    expect((await row(AINA_ORDER)).stage).toBe("received");
+    expect(await advanceOrder(db, KUIH, AINA_ORDER)).toBe("preparing");
+    expect(await advanceOrder(db, KUIH, AINA_ORDER)).toBe("ready");
+    expect(await advanceOrder(db, KUIH, AINA_ORDER)).toBe("collected");
+    expect(await row(AINA_ORDER)).toMatchObject({ status: "done", stage: "ready" });
+    const log = await one<{ id: number }>(`select id from activity_log where kind = 'order_done' and entity_id = $1`, [AINA_ORDER]);
+    await undo(db, KUIH, log.id);
+    expect(await row(AINA_ORDER)).toMatchObject({ status: "open", stage: "ready" }); // back to Ready
+  });
+
+  it("refuses closed orders, other shops' orders and bad ids", async () => {
+    await expect(advanceOrder(db, KUIH, AINA_CANCELLED)).rejects.toThrow();
+    await expect(advanceOrder(db, KUIH, OTHER_ORDER)).rejects.toThrow();
+    await expect(advanceOrder(db, KUIH, "nope")).rejects.toThrow();
+    expect((await row(OTHER_ORDER)).stage).toBe("received");
+  });
+});
+
+describe("notices", () => {
+  it("pick the customer's channel", () => {
+    expect(noticeChannel({ channel: "telegram", email: null })).toBe("telegram");
+    expect(noticeChannel({ channel: "paste", email: null })).toBe("whatsapp");
+    expect(noticeChannel({ channel: "export", email: null })).toBe("whatsapp");
+    expect(noticeChannel({ channel: "form", email: "a@b.co" })).toBe("email");
+    expect(noticeChannel({ channel: "form", email: null })).toBe("none");
+    expect(noticeChannel({ channel: "simulator", email: null })).toBe("none");
+  });
+
+  it("text carries the status and the track link", () => {
+    const text = noticeText({ customer: "Aina", shop: "Kuih Kak Ani", track: "ready", url: "https://x/track/t" }, "en");
+    expect(text).toContain("Ready for pickup");
+    expect(text).toContain("https://x/track/t");
+    expect(noticeText({ customer: "Aina", shop: "K", track: "preparing", url: "u" }, "ms")).toContain("Sedang disediakan");
+  });
+
+  it("Telegram customer: through the bot to their chat id", async () => {
+    await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
+    const d = deps();
+    expect(await sendNotice(db, KUIH, AINA_ORDER, " Ready! ", d)).toEqual({ ok: true, via: "telegram" });
+    expect(d.telegram).toHaveBeenCalledWith("777", "Ready!");
+    expect(d.email).not.toHaveBeenCalled();
+  });
+
+  it("form customer: by email; without RESEND env it says email is off and sends nothing", async () => {
+    await db.query(`update customers set channel = 'form', email = 'aina@example.com' where id = $1`, [AINA]);
+    const d = deps();
+    expect(await sendNotice(db, KUIH, AINA_ORDER, "Ready", d)).toEqual({ ok: true, via: "email" });
+    expect(d.email).toHaveBeenCalledWith("aina@example.com", expect.stringContaining("Kuih Kak Ani"), "Ready");
+    const off = deps(false);
+    expect(await sendNotice(db, KUIH, AINA_ORDER, "Ready", off)).toEqual({ ok: false, error: "email_off" });
+    expect(off.email).not.toHaveBeenCalled();
+  });
+
+  it("WhatsApp customer, another shop's order or empty text: refused, nothing sent", async () => {
+    const d = deps();
+    expect(await sendNotice(db, KUIH, AINA_ORDER, "Ready", d)).toEqual({ ok: false, error: "refused" }); // seed Aina is paste
+    expect(await sendNotice(db, KUIH, OTHER_ORDER, "Ready", d)).toEqual({ ok: false, error: "refused" });
+    await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
+    expect(await sendNotice(db, KUIH, AINA_ORDER, "  ", d)).toEqual({ ok: false, error: "refused" });
+    expect(d.telegram).not.toHaveBeenCalled();
+  });
+
+  it("a send failure is reported, not thrown", async () => {
+    await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
+    const d = { ...deps(), telegram: vi.fn(async () => { throw new Error("403"); }) };
+    expect(await sendNotice(db, KUIH, AINA_ORDER, "Ready", d)).toEqual({ ok: false, error: "failed" });
+  });
+});
+
+describe("CSV emails", () => {
+  it("land on the shop's form customer by sender; bad addresses and other channels untouched", async () => {
+    await db.query(`insert into customers (shop_id, display_name, channel, channel_ref) values ($1, 'Ali', 'form', 'Ali'), ($1, 'Siti', 'form', 'Siti'), ($2, 'Ali', 'form', 'Ali')`, [KUIH, OTHER_SHOP]);
+    await saveFormEmails(db, KUIH, [{ sender: "Ali", email: "ali@example.com" }, { sender: "Siti", email: "not an email" }, { sender: "Aina", email: "x@y.co" }]);
+    const emails = (await db.query<{ shop_id: string; channel_ref: string; email: string | null }>(
+      `select shop_id, channel_ref, email from customers where channel_ref in ('Ali', 'Siti', 'Aina') order by shop_id, channel_ref`)).rows;
+    expect(emails).toEqual([
+      { shop_id: KUIH, channel_ref: "Aina", email: null },
+      { shop_id: KUIH, channel_ref: "Ali", email: "ali@example.com" },
+      { shop_id: KUIH, channel_ref: "Siti", email: null },
+      { shop_id: OTHER_SHOP, channel_ref: "Ali", email: null },
+    ]);
+  });
+});
+
+describe("public track view", () => {
+  const leaks = async (v: unknown, skip: string[] = []) => {
+    const json = JSON.stringify(v);
+    const people = (await db.query<{ display_name: string; phone: string | null }>(`select display_name, phone from customers`)).rows;
+    for (const c of people) {
+      if (!skip.includes(c.display_name)) expect(json).not.toContain(c.display_name);
+      if (c.phone) expect(json).not.toContain(c.phone);
+    }
+    expect(json).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/); // no ids or tokens
+  };
+
+  it("order token: only that order (shop, its items, pickup, status), no customer data", async () => {
+    await advanceOrder(db, KUIH, AINA_ORDER);
+    const v = await loadTrack(db, (await row(AINA_ORDER)).track_token);
+    expect(v?.shop).toBe("Kuih Kak Ani");
+    expect(v?.orders).toHaveLength(1);
+    expect(v!.orders[0].track).toBe("preparing");
+    expect(Object.keys(v!.orders[0]).sort()).toEqual(["lines", "pickupAt", "track"]);
+    const mine = (await db.query<{ name: string }>(`select i.name from order_lines l join items i on i.id = l.item_id where l.order_id = $1 order by 1`, [AINA_ORDER])).rows.map((r) => r.name);
+    expect(v!.orders[0].lines.map((l) => l.item)).toEqual(mine);
+    await leaks(v);
+  });
+
+  it("customer token: that customer's orders only, never another customer's", async () => {
+    const tok = (await one<{ track_token: string }>(`select track_token from customers where id = $1`, [AINA])).track_token;
+    const v = await loadTrack(db, tok);
+    const theirs = (await one<{ n: number }>(`select count(*)::int n from orders where customer_id = $1`, [AINA])).n;
+    expect(v!.orders).toHaveLength(theirs);
+    expect(v!.orders.map((o) => o.track)).toContain("cancelled");
+    await leaks(v);
+  });
+
+  it("unknown or malformed token: nothing", async () => {
+    expect(await loadTrack(db, "00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(await loadTrack(db, "' or 1=1 --")).toBeNull();
+  });
+
+  it("every order and customer gets its own token", async () => {
+    for (const t of ["orders", "customers"]) {
+      const r = await one<{ n: number; d: number }>(`select count(*)::int n, count(distinct track_token)::int d from ${t}`);
+      expect(r.n).toBeGreaterThan(1);
+      expect(r.d).toBe(r.n);
+    }
+  });
+});

@@ -53,8 +53,15 @@ describe("formRowsToMessages", () => {
       ",a@b.com,0199,\"Karipap 3\nbungkus\",tomorrow 9am,Less spicy",
     ].join("\n"));
     expect(formRowsToMessages(rows, NOW)).toEqual([
-      { sender: "0199", text: "Karipap 3 bungkus, ambil tomorrow 9am, Anything else?: Less spicy", sent_at: MIDNIGHT, channel: "form" },
+      { sender: "0199", email: "a@b.com", text: "Karipap 3 bungkus, ambil tomorrow 9am, Anything else?: Less spicy", sent_at: MIDNIGHT, channel: "form" },
     ]);
+  });
+  it("keeps an email / e-mel column as the row's email, never in the text; blank stays unset", () => {
+    const rows = parseCsv("Nama,E-mel,Pesanan\nAli,ali@example.com,Karipap 3\nSiti,,Kuih 2\nAbu, abu@example.com ,Kuih 1");
+    const msgs = formRowsToMessages(rows, NOW);
+    expect(msgs.map((m) => m.email)).toEqual(["ali@example.com", undefined, "abu@example.com"]);
+    expect(msgs.map((m) => m.text)).toEqual(["Karipap 3", "Kuih 2", "Kuih 1"]);
+    expect(formRowsToMessages(parseCsv("Name,Email,Order\nAli,ali@example.com,Karipap 3"), NOW)[0].email).toBe("ali@example.com");
   });
   it("stamp-less rows get the same times on every read, 1 ms apart in file order", () => {
     const csv = "Name,Order\nAli,Karipap 3\nSiti,Kuih 2";
@@ -72,5 +79,7 @@ describe("formRowsToMessages", () => {
       expect(msgs).toHaveLength(4);
       for (const m of msgs) expect(NormalizedMessage.parse(m)).toMatchObject({ channel: "form" });
     }
+    expect(formRowsToMessages(parseCsv(SAMPLE_FORM_CSV["Kuih Kak Ani"]), NOW).map((m) => m.email))
+      .toEqual(["farah@example.com", "hakim@example.com", undefined, undefined]);
   });
 });
