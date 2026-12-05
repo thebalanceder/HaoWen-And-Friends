@@ -8,6 +8,7 @@ import { Field } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { formatApiError, type ApiErrorBody } from "@/lib/demo";
+import { shrinkPhoto } from "@/lib/photo";
 import {
   emptyDraft,
   isDraftReady,
@@ -227,7 +228,12 @@ export default function SetupPage() {
       return;
     }
     try {
-      const dataUrl = await readFileAsDataUrl(file);
+      // shrunk so the post stays under Vercel's 4.5 MB body limit; a photo the browser can't decode is sent as is if small
+      const dataUrl = await shrinkPhoto(file).catch(() => (file.size <= 3 * 1024 * 1024 ? readFileAsDataUrl(file) : null));
+      if (!dataUrl) {
+        setError(c.photoTooBig);
+        return;
+      }
       setPendingImage({ dataUrl, name: file.name });
     } catch {
       setError(c.photoReadFail);
