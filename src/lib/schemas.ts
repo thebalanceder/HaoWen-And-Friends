@@ -139,5 +139,6 @@ export const PlanResult = z.object({
   order_count: z.number().int().nonnegative(),
   unpaid_count: z.number().int().nonnegative(), // pay_status unpaid or check
   pending_review: z.number().int().nonnegative(), // orders in the window left out until the seller reviews them
+  over_capacity: z.number().int().nonnegative(), // orders in the window past an item's daily capacity, left out (#192)
 });
 export type PlanResult = z.infer<typeof PlanResult>;

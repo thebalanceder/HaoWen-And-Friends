@@ -57,7 +57,7 @@ async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<stri
   const lines = (await q.query<{ name: string; unit: string; price: string; qty: number; pickup_at: string | null }>(`
     select i.name, i.unit, i.price, l.qty, o.pickup_at::text as pickup_at
     from orders o join order_lines l on l.order_id = o.id join items i on i.id = l.item_id
-    where o.id = $1 and o.status in ('open', 'over_capacity') order by i.name`, [orderId])).rows;
+    where o.id = $1 and o.status = 'open' order by i.name`, [orderId])).rows; // #192: an over-capacity draft says "full", no total
   if (!lines.length) return null;
   const w = WORDS[lang];
   const total = lines.reduce((s, l) => s + Number(l.price) * l.qty, 0);
