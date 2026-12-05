@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AiPaused, callJson } from "@/lib/ilmu";
-import { creditOut, customerNames, importCsv, ingest, loadInbox, loadInboxView, needsHer, relabel, stampToIso, toNormalized, type CustomerRow } from "@/app/(app)/inbox/inbox";
+import { AiInvalid, AiPaused, callJson } from "@/lib/ilmu";
+import { creditOut, customerNames, importCsv, importExport, importShot, ingest, loadInbox, loadInboxView, needsHer, relabel, stampToIso, toNormalized, type CustomerRow } from "@/app/(app)/inbox/inbox";
 import { finishMessage, saveIncoming, type Db } from "@/lib/orders";
 import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
 import { SAMPLE_FORM_CSV } from "@/lib/demo";
@@ -335,5 +335,66 @@ describe("importCsv (Google Form)", () => {
   });
   it("returns null for a file with no order rows", async () => {
     expect(await importCsv(db, KUIH, "Timestamp,Name\n", NOW, fakeProcess())).toBeNull();
+  });
+});
+
+describe("importExport (WhatsApp chat export)", () => {
+  const AFTER = new Date("2026-12-10T09:00:00+08:00"); // the fixture chat runs 28/11 to 13/12/26: all inside 14 days
+  const file = (name: string) => readFileSync(`tests/fixtures/export/${name}`);
+
+  it("asks which name is the seller, then imports only the customer's lines, once", async () => {
+    const calls: string[] = [];
+    expect(await importExport(db, KUIH, file("android.txt"), undefined, AFTER, fakeProcess(calls))).toEqual({ pick: ["Aina", "Kak Ros Kuih"] });
+    expect(calls).toHaveLength(0);
+    const r = await importExport(db, KUIH, file("android.txt"), "Kak Ros Kuih", AFTER, fakeProcess(calls));
+    expect(r).toMatchObject({ ok: 4, skipped: 0, failed: 0 });
+    expect(calls.every((c) => c.startsWith("Aina:"))).toBe(true);
+    expect(await importExport(db, KUIH, file("android.txt"), "Kak Ros Kuih", AFTER, fakeProcess(calls))).toMatchObject({ ok: 0, skipped: 4 });
+    const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from messages where shop_id = $1 and channel = 'export'`, [KUIH]);
+    expect(rows[0].n).toBe(4);
+  });
+
+  it("reads the .zip an iPhone makes", async () => {
+    const calls: string[] = [];
+    expect(await importExport(db, KUIH, file("iphone.zip"), "Kak Ros Kuih", AFTER, fakeProcess(calls))).toMatchObject({ ok: 5 });
+    expect(calls[0]).toBe("Aina:Assalamualaikum kak");
+  });
+
+  it("leaves out lines older than 14 days, and says when a file can't be read", async () => {
+    expect(await importExport(db, KUIH, file("android.txt"), "Kak Ros Kuih", new Date("2027-02-01"), fakeProcess())).toBeNull();
+    expect(await importExport(db, KUIH, Buffer.from("PKbroken"), undefined, AFTER, fakeProcess())).toBe("bad_file");
+  });
+});
+
+describe("importShot (chat screenshot, ILMU mocked)", () => {
+  const IMAGE = "data:image/png;base64,iVBORw0KGgo=";
+  const fx = (name: string) => JSON.parse(readFileSync(`tests/fixtures/${name}`, "utf8"));
+
+  it("reads the screenshot with vision and runs each customer bubble through processMessage", async () => {
+    const shot = fx("screenshots/order-thread.json");
+    const chat = { ...fx("ilmu/question.json").ai, label: "other", draft: "" };
+    vi.mocked(callJson).mockReset().mockResolvedValueOnce(shot.read).mockResolvedValueOnce(chat)
+      .mockResolvedValueOnce(fx("ilmu/new-order.json").ai).mockResolvedValueOnce(chat);
+    expect(await importShot(db, KUIH, IMAGE, NOW)).toEqual({ ok: 3, failed: 0, paused: 0, noCredit: 0, skipped: 0 });
+    expect(vi.mocked(callJson).mock.calls[0][2]).toEqual([IMAGE]);
+    const { rows } = await db.query<{ sent_at: Date }>(`select sent_at from messages where channel = 'screenshot' and sent_at::date = '2026-12-02' order by sent_at`);
+    expect(rows.map((r) => new Date(r.sent_at).toISOString())[0]).toBe("2026-12-02T12:14:00.000Z"); // today in Malaysia, 8:14 pm
+  });
+
+  it("output that fails the zod schema keeps the screenshot for a look", async () => {
+    // what the real callJson does: schema.parse, and AiInvalid when it fails
+    vi.mocked(callJson).mockReset().mockImplementationOnce(async (_p, schema) => {
+      const r = schema.safeParse({ bubbles: [{ side: "middle", text: 1 }] });
+      if (r.success) throw new Error("schema let bad output through");
+      throw new AiInvalid("bad", { cause: r.error });
+    });
+    expect(await importShot(db, KUIH, IMAGE, NOW)).toMatchObject({ ok: 1, paused: 0 });
+    const { rows } = await db.query(`select status, image_path from messages where channel = 'screenshot' and image_path = $1`, [IMAGE]);
+    expect(rows).toEqual([{ status: "needs_review", image_path: IMAGE }]);
+  });
+
+  it("no customer bubbles → null", async () => {
+    vi.mocked(callJson).mockReset().mockResolvedValueOnce({ contact: "Aina", bubbles: [{ side: "right", text: "ok", time: "9:01 pm", clear: true }] });
+    expect(await importShot(db, KUIH, IMAGE, NOW)).toBeNull();
   });
 });
