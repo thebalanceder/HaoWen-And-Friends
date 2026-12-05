@@ -1,5 +1,5 @@
 // P06 Inbox data layer. Plain functions over a Db so tests run on PGlite; actions.ts wires in serverDb().
-import { formRowsToMessages, parseCsv } from "@/lib/formCsv";
+import { formRowsToMessages, MAX_CSV_ROWS, parseCsv } from "@/lib/formCsv";
 import { splitPaste } from "@/lib/paste";
 import { processMessage, retryMessage } from "@/lib/process";
 import { unseen, type Db } from "@/lib/orders";
@@ -95,8 +95,8 @@ export async function ingest(db: Db, shopId: string, messages: NormalizedMessage
 export async function importCsv(db: Db, shopId: string, csv: string, now: Date, process: Process = processMessage) {
   const rows = formRowsToMessages(parseCsv(csv), now);
   if (rows.length === 0) return null;
-  // shortcut: a row without a readable Timestamp gets `now`, so re-importing it adds it again; Google always writes one
   const fresh = await unseen(db, shopId, rows);
+  if (fresh.length > MAX_CSV_ROWS) return "too_many_rows" as const; // before any paid call
   return { ...(await ingest(db, shopId, fresh, process)), skipped: rows.length - fresh.length };
 }
 

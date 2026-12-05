@@ -1,6 +1,9 @@
 // Google Form CSV import: the responses sheet (File > Download > CSV) becomes one message per row. Pure, no LLM.
 import type { NormalizedMessage } from "./schemas";
 
+/** Most new rows one import reads: each is a paid ILMU call inside the route's 60 s limit. */
+export const MAX_CSV_ROWS = 200;
+
 /** RFC 4180: quoted fields may hold commas, newlines and "" for a quote. Strips a BOM; accepts CRLF, LF or CR. */
 export function parseCsv(text: string): string[][] {
   const s = text.replace(/^﻿/, "");
@@ -60,6 +63,11 @@ export function formRowsToMessages(rows: string[][], now: Date): NormalizedMessa
   if (!header) return [];
   const roles = header.map(roleOf);
   const out: NormalizedMessage[] = [];
+  // no readable timestamp: Malaysian midnight today + 1 ms per row, so file order survives "newest first"
+  // and the same file imported again the same day has the same times (dedupe in `unseen`)
+  // shortcut: re-importing a stamp-less file on another day adds it again; Google always writes a Timestamp
+  const day = new Date(now.getTime() + 8 * 3600_000);
+  const midnight = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()) - 8 * 3600_000;
   body.forEach((row, i) => {
     const get = (r: Role) => row.flatMap((v, j) => (roles[j] === r && v.trim() ? [v.trim()] : []));
     const text = [
@@ -73,8 +81,7 @@ export function formRowsToMessages(rows: string[][], now: Date): NormalizedMessa
     out.push({
       ...(sender ? { sender } : {}),
       text,
-      // no readable timestamp: now, nudged 1 ms per row so the file order survives "newest first"
-      sent_at: (time && formStamp(time)) || new Date(now.getTime() + i).toISOString(),
+      sent_at: (time && formStamp(time)) || new Date(midnight + i).toISOString(),
       channel: "form",
     });
   });

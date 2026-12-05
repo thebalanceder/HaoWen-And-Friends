@@ -8,6 +8,7 @@ import { creditOut, customerNames, importCsv, ingest, loadInbox, loadInboxView, 
 import { finishMessage, saveIncoming, type Db } from "@/lib/orders";
 import type { Label, NormalizedMessage, ProcessResult } from "@/lib/schemas";
 import { SAMPLE_FORM_CSV } from "@/lib/demo";
+import { MAX_CSV_ROWS } from "@/lib/formCsv";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
 
@@ -320,6 +321,17 @@ describe("importCsv (Google Form)", () => {
     expect(calls).toHaveLength(4);
     const { rows } = await db.query(`select count(*)::int as n from messages where shop_id = $1 and channel = 'form'`, [KUIH]);
     expect(rows[0].n).toBe(4);
+  });
+  it("re-importing rows with no Timestamp adds nothing", async () => {
+    const csv = "Name,Order\nAli,Karipap 3\nSiti,Kuih 2";
+    expect(await importCsv(db, KUIH, csv, NOW, fakeProcess())).toMatchObject({ ok: 2, skipped: 0 });
+    expect(await importCsv(db, KUIH, csv, new Date(NOW.getTime() + 60_000), fakeProcess())).toMatchObject({ ok: 0, skipped: 2 });
+  });
+  it("refuses more than MAX_CSV_ROWS new rows before any AI call", async () => {
+    const calls: string[] = [];
+    const csv = ["Name,Order", ...Array.from({ length: MAX_CSV_ROWS + 1 }, (_, i) => `C${i},Karipap ${i}`)].join("\n");
+    expect(await importCsv(db, KUIH, csv, NOW, fakeProcess(calls))).toBe("too_many_rows");
+    expect(calls).toHaveLength(0);
   });
   it("returns null for a file with no order rows", async () => {
     expect(await importCsv(db, KUIH, "Timestamp,Name\n", NOW, fakeProcess())).toBeNull();
