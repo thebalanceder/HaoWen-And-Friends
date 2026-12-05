@@ -57,6 +57,8 @@ create table customers (
   display_name text not null,
   channel text not null check (channel in ('paste','screenshot','export','simulator','telegram','form')),
   phone text,                               -- for wa.me links, nullable
+  email text,                               -- from the Google Form CSV, for order-tracker notices
+  track_token uuid not null default gen_random_uuid() unique, -- customer's /track/<token> link to their orders
   channel_ref text,                         -- telegram chat.id, or the name in a chat export
   created_at timestamptz not null default now(),
   unique (shop_id, channel, channel_ref)
@@ -93,6 +95,8 @@ create table orders (
   pay_status text not null default 'unpaid' check (pay_status in ('unpaid','paid','check')),
   source_message_id uuid references messages(id),
   changed boolean not null default false,
+  stage text not null default 'received' check (stage in ('received','preparing','ready')), -- tracker; live orders only
+  track_token uuid not null default gen_random_uuid() unique, -- public /track/<token> page
   created_at timestamptz not null default now()
 );
 
