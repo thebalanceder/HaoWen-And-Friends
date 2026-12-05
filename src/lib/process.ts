@@ -42,17 +42,20 @@ export function tidyPickup(iso: string | null, text: string | null | undefined):
   return `${my.slice(0, 10)}T${part ?? my.slice(11, 13)}:00:00+08:00`;
 }
 
-/** What a draft may quote (P28): each active menu item's price (by name or alias), this customer's non-cancelled order
- *  totals, the 8 prompt dates. */
+/** What a draft may quote (P28): each active menu item's price (by name or alias) or the unit price this customer's
+ *  non-cancelled orders hold for it (placed before a price change, #206), their order totals, the 8 prompt dates. */
 export async function draftGrounding(q: Query, shopId: string, customerId: string, now: Date): Promise<Grounding> {
-  const items = await q.query<{ name: string; aliases: string[]; price: number }>(
-    `select name, aliases, price::float8 as price from items where shop_id = $1 and active`, [shopId]);
+  const items = await q.query<{ name: string; aliases: string[]; price: number; ordered: number[] }>(`
+    select i.name, i.aliases, i.price::float8 as price, array(
+      select distinct l.unit_price::float8 from order_lines l join orders o on o.id = l.order_id
+      where l.item_id = i.id and o.customer_id = $2 and o.status <> 'cancelled') as ordered
+    from items i where i.shop_id = $1 and i.active`, [shopId, customerId]);
   const totals = await q.query<{ p: number }>(`
     select sum(l.qty * l.unit_price)::float8 as p from orders o join order_lines l on l.order_id = o.id
     where o.shop_id = $1 and o.customer_id = $2 and o.status <> 'cancelled' group by o.id`, [shopId, customerId]);
   return {
     prices: totals.rows.map((r) => r.p),
-    items: items.rows.map((i) => ({ names: [i.name, ...i.aliases], price: i.price })),
+    items: items.rows.map((i) => ({ names: [i.name, ...i.aliases], price: i.price, ordered: i.ordered })),
     dates: weekDays(now),
   };
 }
