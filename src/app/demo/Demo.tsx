@@ -111,7 +111,8 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const [unseen, setUnseen] = useState(0);
   const [toast, setToast] = useState<"" | "order" | "message">("");
   // Approve / discard are local only: the demo has no real customer, so nothing is ever sent.
-  const [approved, setApproved] = useState<Set<string>>(new Set());
+  // id -> the text the visitor approved: a draft's text is rebuilt from the order, which a later change or cancel rewrites (#208)
+  const [approved, setApproved] = useState<Map<string, string>>(new Map());
   const [discarded, setDiscarded] = useState<Set<string>>(new Set());
   const retry = useRef<() => void>(() => {});
 
@@ -201,7 +202,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const reset = () => run("reset", async () => {
     pick((await call<{ shops: Shop[] }>("/api/demo/reset")).shops, state?.shop.name);
     setBannerOverride(null);
-    setApproved(new Set());
+    setApproved(new Map());
     setDiscarded(new Set());
     setToast("");
     setUnseen(0);
@@ -215,7 +216,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   };
 
   const plan = state?.plan;
-  const phone = state?.phone ?? [];
+  const phone = (state?.phone ?? []).map((m) => (approved.has(m.id) ? { ...m, text: approved.get(m.id)! } : m));
   const inbox = state?.inbox ?? [];
   // each draft answers the customer message just before it
   const drafts = phone.flatMap((m, i) => {
@@ -525,7 +526,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                                 {m.status === "needs_review" || m.status === "ai_paused" || !m.label || !LABELS.has(m.label)
                                   ? <StatusChip kind="message" value={m.status as "needs_review"} lang={lang} />
                                   : <StatusChip kind="label" value={m.label as Label} lang={lang} />}
-                                {m.channel === "simulator" && (
+                                {(m.channel === "simulator" || m.channel === "telegram") && ( // every Telegram row here came from the demo phone
                                   <span className="rounded-full border border-hairline px-2 text-sm text-muted">{s("demo.simulated")}</span>
                                 )}
                                 <span className="ml-auto text-sm text-muted tabular-nums">{time(m.sent_at)}</span>
@@ -568,7 +569,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                         </p>
                       ) : (
                         <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                          <Button onClick={() => setApproved((a) => new Set(a).add(draft.id))}>
+                          <Button onClick={() => setApproved((a) => new Map(a).set(draft.id, draft.text ?? ""))}>
                             <Icon name="check" className="size-5" />{s("demo.approve_send")}
                           </Button>
                           <Button variant="quiet" onClick={() => setDiscarded((d) => new Set(d).add(draft.id))}>

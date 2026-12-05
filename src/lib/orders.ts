@@ -23,6 +23,7 @@ export type Outcome = {
   draft?: string; // replaces the AI draft (fixed "sorry, full" template when over capacity)
 };
 
+const REPLACES = /\b(tukar\w*|ganti\w*|change|switch|replace)\b/i; // "tukar jadi", "ganti dengan", "change to"
 const LIVE = `status in ('open', 'over_capacity')`; // orders that still hold stock and can be changed
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const wordsOf = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -423,7 +424,9 @@ export async function applyAi(
   const holds = await held(q, t.id);
   const ask = (reason: string) => review(reason, { candidate_order_ids: [t.id] });
 
-  if (ai.label === "cancel") {
+  // "cancel order lapis tadi": a named item drops only that item (#208); the whole order goes when nothing else is in it
+  const namedIds = lines.length ? lines.map((l) => l.item.id) : hintItem ? [hintItem.id] : [];
+  if (ai.label === "cancel" && (!namedIds.length || target.lines.every((l) => namedIds.includes(l.item_id)))) {
     await q.query(`update orders set status = 'cancelled' where id = $1`, [t.id]);
     await moveStock(q, t.id, holds); // releases its reserved stock
     await recheckDay(q, t.id);
@@ -431,10 +434,13 @@ export async function applyAi(
     return done(t.id);
   }
 
-  const op = ai.change?.op;
+  const op = ai.label === "cancel" ? "remove_item" : ai.change?.op;
   if (op === "set_qty" || op === "add_item") {
     if (!lines.length) return ask("no_items");
-    const want = new Map(target.lines.map((l) => [l.item_id, l.qty]));
+    // "tukar jadi 4 kotak lapis" to a new item replaces the order's one item (#208); with several items it is unclear which
+    const replace = REPLACES.test(text ?? "") && lines.some((l) => !target.lines.some((t) => t.item_id === l.item.id));
+    if (replace && target.lines.length > 1) return ask("unclear_change");
+    const want = new Map(replace ? [] : target.lines.map((l) => [l.item_id, l.qty]));
     for (const l of lines) want.set(l.item.id, (op === "add_item" ? (want.get(l.item.id) ?? 0) : 0) + l.qty);
     const short = shortOfStock(items, new Map(lines.map((l) => [l.item.id, want.get(l.item.id)!])), holds);
     if (short.length) return sorry("not_enough_stock", short, { candidate_order_ids: [t.id] });
@@ -442,9 +448,11 @@ export async function applyAi(
       await q.query(`
         insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2
         on conflict (order_id, item_id) do update set qty = excluded.qty`, [t.id, l.item.id, want.get(l.item.id)]);
+    if (replace) await q.query(`delete from order_lines where order_id = $1 and item_id <> all($2::uuid[])`, [t.id, [...want.keys()]]);
   } else if (op === "remove_item") {
-    const drop = new Set(lines.length ? lines.map((l) => l.item.id) : hintItem ? [hintItem.id] : []);
+    const drop = new Set(namedIds);
     if (!drop.size) return ask("no_items");
+    if ([...drop].some((id) => !target.lines.some((l) => l.item_id === id))) return ask("unclear_change"); // not in this order
     if (target.lines.every((l) => drop.has(l.item_id))) return ask("would_empty_order");
     await q.query(`delete from order_lines where order_id = $1 and item_id = any($2::uuid[])`, [t.id, [...drop]]);
   } else if (op === "set_pickup") {
