@@ -209,6 +209,12 @@ function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToda
               <span><b className="tabular-nums">{plan.pending_review}</b> {s("plan.pending_review")}</span>
             </p>
           ) : null}
+          {plan.over_capacity > 0 ? (
+            <p role="status" className="mt-2 flex items-start gap-2 border-t border-hairline pt-3 text-sm">
+              <Icon name="warn" className="mt-0.5 size-4 shrink-0 text-look" />
+              <span><b className="tabular-nums">{plan.over_capacity}</b> {s("plan.over_capacity")}</span>
+            </p>
+          ) : null}
         </div>
       </section>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-1 sm:gap-3">

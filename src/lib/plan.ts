@@ -37,7 +37,9 @@ function windowPlan(d: PlanData, date: string): Omit<PlanResult, "previous_profi
     const t = o.pickup_at == null ? NaN : new Date(o.pickup_at).getTime();
     return t >= start && t < end;
   });
-  const inWindow = timed.filter((o) => !o.review);
+  // #192: an order past the day's capacity isn't made until the seller sorts it out, so it is left out and counted apart
+  const full = timed.filter((o) => o.status === "over_capacity");
+  const inWindow = timed.filter((o) => !o.review && o.status !== "over_capacity");
 
   const qty = new Map<string, number>();
   let revenue = 0;
@@ -91,7 +93,8 @@ function windowPlan(d: PlanData, date: string): Omit<PlanResult, "previous_profi
     profit: rm(revenue - cost),
     order_count: inWindow.length,
     unpaid_count: inWindow.filter((o) => o.pay_status !== "paid").length, // 'check' = slip not yet confirmed
-    pending_review: timed.length - inWindow.length,
+    pending_review: timed.filter((o) => o.review && o.status !== "over_capacity").length,
+    over_capacity: full.length,
   };
 }
 

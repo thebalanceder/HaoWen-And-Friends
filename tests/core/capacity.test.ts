@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callJson } from "@/lib/ilmu";
 import { fullItems } from "@/lib/capacity";
 import { cancelOrder } from "@/lib/orderActions";
+import { buildPlan } from "@/lib/plan";
 import { processMessage } from "@/lib/process";
+import { loadDrafts } from "@/lib/replies";
+import { loadPlanData } from "@/app/(app)/tonight/tonight";
 import { ProcessResult } from "@/lib/schemas";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
@@ -144,5 +147,19 @@ describe("capacity in processMessage", () => {
     const yan = (await order("Yan", 5)).order_id!;
     await setQty("Zed", 58);
     expect(await status(yan)).toBe("over_capacity");
+  });
+});
+
+describe("#192 an over-capacity order", () => {
+  it("its 'full' draft quotes no total, and Tonight leaves it out of make and revenue", async () => {
+    await order("Zed", 60);
+    await order("Yan", 5);
+    const drafts = await loadDrafts(db, KUIH);
+    expect(drafts.find((d) => d.customer === "Yan")!.text).not.toMatch(/Jumlah|Total|=/);
+    expect(drafts.find((d) => d.customer === "Zed")!.text).toMatch(/Jumlah RM/); // open orders still get one
+
+    const plan = buildPlan(await loadPlanData(db, KUIH), "2027-01-09");
+    expect(plan.make.find((m) => m.name === "Seri muka")?.qty).toBe(60);
+    expect([plan.order_count, plan.over_capacity, plan.pending_review]).toEqual([1, 1, 0]);
   });
 });
