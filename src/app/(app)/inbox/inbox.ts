@@ -5,6 +5,7 @@ import { chatFromZip, parseChatExport } from "@/lib/chatExport";
 import { importScreenshot } from "@/lib/screenshot";
 import { processMessage, retryMessage } from "@/lib/process";
 import { unseen, type Db } from "@/lib/orders";
+import { saveFormEmails } from "@/lib/tracker";
 import { Label, NormalizedMessage, type Channel, type MessageStatus } from "@/lib/schemas";
 
 const MYT = 8 * 3600_000; // Malaysia: UTC+8, no DST
@@ -99,7 +100,9 @@ export async function importCsv(db: Db, shopId: string, csv: string, now: Date, 
   if (rows.length === 0) return null;
   const fresh = await unseen(db, shopId, rows);
   if (fresh.length > MAX_CSV_ROWS) return "too_many_rows" as const; // before any paid call
-  return { ...(await ingest(db, shopId, fresh, process)), skipped: rows.length - fresh.length };
+  const out = { ...(await ingest(db, shopId, fresh, process)), skipped: rows.length - fresh.length };
+  await saveFormEmails(db, shopId, rows); // after ingest: that's where new form customers are created
+  return out;
 }
 
 /** A WhatsApp chat export (.txt, or the .zip iPhone makes) → the customers' messages, minus ones already in, through `ingest`.

@@ -16,6 +16,7 @@ create table shops (
   unanswered_hours int not null default 3,
   lead_time_days int not null default 1,
   telegram_enabled boolean not null default false,
+  bot_texts jsonb not null default '{}',    -- seller-edited Telegram bot texts; missing keys use the defaults
   expires_at timestamptz,                   -- demo copies only
   created_at timestamptz not null default now()
 );
@@ -56,6 +57,8 @@ create table customers (
   display_name text not null,
   channel text not null check (channel in ('paste','screenshot','export','simulator','telegram','form')),
   phone text,                               -- for wa.me links, nullable
+  email text,                               -- from the Google Form CSV, for order-tracker notices
+  track_token uuid not null default gen_random_uuid() unique, -- customer's /track/<token> link to their orders
   channel_ref text,                         -- telegram chat.id, or the name in a chat export
   created_at timestamptz not null default now(),
   unique (shop_id, channel, channel_ref)
@@ -92,6 +95,8 @@ create table orders (
   pay_status text not null default 'unpaid' check (pay_status in ('unpaid','paid','check')),
   source_message_id uuid references messages(id),
   changed boolean not null default false,
+  stage text not null default 'received' check (stage in ('received','preparing','ready')), -- tracker; live orders only
+  track_token uuid not null default gen_random_uuid() unique, -- public /track/<token> page
   created_at timestamptz not null default now()
 );
 
@@ -152,14 +157,25 @@ create table ai_calls (                     -- P30: one row per ILMU call (cost 
 create index on ai_calls (shop_id, created_at);
 
 create table telegram_updates (             -- webhook update_ids already handled; Telegram redelivers on timeouts
-  update_id bigint primary key,
-  received_at timestamptz not null default now()
+  bot text not null default '',             -- '' = shared bot, else the shop id of its own bot
+  update_id bigint not null,
+  received_at timestamptz not null default now(),
+  primary key (bot, update_id)
 );
 
 create table telegram_chats (               -- which shop a Telegram chat belongs to, set by the seller's t.me link
   chat_id text primary key,
   shop_id uuid not null references shops(id) on delete cascade,
   linked_at timestamptz not null default now()
+);
+
+create table shop_bots (                    -- a shop's own Telegram bot (token from BotFather)
+  shop_id uuid primary key references shops(id) on delete cascade,
+  bot_token text not null unique,           -- secret: server only
+  bot_username text not null,
+  bot_name text not null,
+  webhook_secret text not null,
+  created_at timestamptz not null default now()
 );
 
 create table setup_sessions (               -- F17; nothing else is written until Save
@@ -187,6 +203,7 @@ create function is_shop_owner(sid uuid) returns boolean
 alter table shops          enable row level security;
 alter table telegram_updates enable row level security;  -- no policies: server (service role) only
 alter table telegram_chats enable row level security;    -- no policies: server (service role) only
+alter table shop_bots      enable row level security;    -- no policies: server (service role) only
 alter table items          enable row level security;
 alter table ingredients    enable row level security;
 alter table recipe_lines   enable row level security;

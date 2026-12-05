@@ -21,18 +21,18 @@ export const SAMPLE_CHATS: Record<string, string> = {
 /** A Google Form responses sheet as the seller would download it, per seed shop name. Pickups are "esok". */
 export const SAMPLE_FORM_CSV: Record<string, string> = {
   "Kuih Kak Ani": [
-    "Cap masa,Nama,No. telefon,Pesanan,Tarikh ambil,Cara bayar,Nota",
-    "4/12/2026 20:05:11,Farah,0123344556,Seri muka 2 kotak,Esok petang,COD,",
-    '4/12/2026 20:18:40,Hakim,0197788990,"Karipap 4 bungkus, kuih lapis 1 kotak",Esok pagi 9,Transfer,Karipap pedas sikit',
-    "4/12/2026 20:33:02,Jessica Tan,0162233445,Kuih lapis 2 kotak,Esok 5pm,Transfer,",
-    '4/12/2026 20:51:27,Pak Mat,0134455667,Seri muka 1 kotak,Esok,COD,"Saya datang lepas Asar, ""tunggu"" ya"',
+    "Cap masa,Nama,No. telefon,E-mel,Pesanan,Tarikh ambil,Cara bayar,Nota",
+    "4/12/2026 20:05:11,Farah,0123344556,farah@example.com,Seri muka 2 kotak,Esok petang,COD,",
+    '4/12/2026 20:18:40,Hakim,0197788990,hakim@example.com,"Karipap 4 bungkus, kuih lapis 1 kotak",Esok pagi 9,Transfer,Karipap pedas sikit',
+    "4/12/2026 20:33:02,Jessica Tan,0162233445,,Kuih lapis 2 kotak,Esok 5pm,Transfer,",
+    '4/12/2026 20:51:27,Pak Mat,0134455667,,Seri muka 1 kotak,Esok,COD,"Saya datang lepas Asar, ""tunggu"" ya"',
   ].join("\r\n"),
   "Bundle Ayu": [
-    "Cap masa,Nama,No. telefon,Pesanan,Tarikh ambil,Cara bayar,Saiz / warna",
-    "4/12/2026 20:02:45,Amira,0112233445,Tudung sarung 1,Esok,COD,Hitam",
-    "4/12/2026 20:16:09,Syafiqah,0175566778,Kemeja putih 1,Esok petang,Transfer,L",
-    '4/12/2026 20:29:58,Nadia,0148899001,"Seluar slack 1 helai, tudung sarung 1",Esok 6pm,COD,"Seluar kelabu, tudung hitam"',
-    "4/12/2026 20:44:13,Liyana,0193344112,Bawal krim 2,Esok,Transfer,",
+    "Cap masa,Nama,No. telefon,E-mel,Pesanan,Tarikh ambil,Cara bayar,Saiz / warna",
+    "4/12/2026 20:02:45,Amira,0112233445,amira@example.com,Tudung sarung 1,Esok,COD,Hitam",
+    "4/12/2026 20:16:09,Syafiqah,0175566778,,Kemeja putih 1,Esok petang,Transfer,L",
+    '4/12/2026 20:29:58,Nadia,0148899001,nadia@example.com,"Seluar slack 1 helai, tudung sarung 1",Esok 6pm,COD,"Seluar kelabu, tudung hitam"',
+    "4/12/2026 20:44:13,Liyana,0193344112,,Bawal krim 2,Esok,Transfer,",
   ].join("\r\n"),
 };
 
