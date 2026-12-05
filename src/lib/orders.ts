@@ -404,6 +404,8 @@ export async function applyAi(
   const hintItem = hintName ? matchItem(items, hintName) : undefined;
   if (hintName && !hintItem) return sorry("unknown_item", [hintName]);
   const hintPickup = ai.change?.target.pickup ?? null;
+  // lock the customer's live orders before reading their lines, so two concurrent changes can't lose an update (#8)
+  await q.query(`select id from orders where shop_id = $1 and customer_id = $2 and ${LIVE} order by id for update`, [shopId, customerId]);
   const orders = await openOrders(q, shopId, customerId);
   // the seller's pick was closed (cancelled/done) since they saw it: say so, not "no open order" (#93)
   if (targetId && !orders.some((o) => o.id === targetId)) return review("target_closed");
