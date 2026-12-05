@@ -121,6 +121,7 @@ const dict = {
   "csv.hint": { ms: "Helaian jawapan: Fail > Muat turun > CSV. Baris yang sudah diimport dilangkau.", en: "Responses sheet: File > Download > CSV. Rows already imported are skipped." },
   "csv.skipped": { ms: "sudah ada, dilangkau.", en: "already in, skipped." },
   "csv.empty": { ms: "Tiada baris pesanan dalam fail ini.", en: "No order rows in this file." },
+  "csv.too_many": { ms: "Terlalu banyak baris baharu (maks 200). Pecahkan fail dan cuba lagi.", en: "Too many new rows (max 200). Split the file and try again." },
 
   // inbox: messages
   "inbox.label_by_you": { ms: "Label anda", en: "Your label" },

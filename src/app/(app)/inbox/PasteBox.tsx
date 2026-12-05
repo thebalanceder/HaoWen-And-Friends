@@ -41,7 +41,7 @@ export function PasteBox({ lang, names, onDone }: { lang: Lang; names: string[];
         r = { ok: false, error: "save_failed" };
       }
       if (r.ok) router.refresh();
-      setCsvNote(!r.ok ? s(r.error === "empty" ? "csv.empty" : "paste.error")
+      setCsvNote(!r.ok ? s(r.error === "empty" ? "csv.empty" : r.error === "too_many_rows" ? "csv.too_many" : "paste.error")
         : [message(r, s), r.skipped ? `${r.skipped} ${s("csv.skipped")}` : ""].filter(Boolean).join(" "));
     });
 

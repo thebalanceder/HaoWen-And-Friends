@@ -4,6 +4,7 @@ import { SAMPLE_FORM_CSV } from "@/lib/demo";
 import { NormalizedMessage } from "@/lib/schemas";
 
 const NOW = new Date("2026-12-05T12:00:00+08:00");
+const MIDNIGHT = "2026-12-04T16:00:00.000Z"; // NOW's day starts at 00:00 MYT
 
 describe("parseCsv", () => {
   it("splits plain rows", () => {
@@ -46,14 +47,20 @@ describe("formRowsToMessages", () => {
       { sender: "Nurul", text: "Seri muka 2 kotak, COD, ambil 6/12", sent_at: "2026-12-04T12:01:23.000Z", channel: "form" },
     ]);
   });
-  it("maps EN headers, falls back to phone and to now, keeps other answers labelled", () => {
+  it("maps EN headers, falls back to phone and to midnight today (MYT), keeps other answers labelled", () => {
     const rows = parseCsv([
       "Timestamp,Email address,Phone,Order,Pickup date,Anything else?",
       ",a@b.com,0199,\"Karipap 3\nbungkus\",tomorrow 9am,Less spicy",
     ].join("\n"));
     expect(formRowsToMessages(rows, NOW)).toEqual([
-      { sender: "0199", text: "Karipap 3 bungkus, ambil tomorrow 9am, Anything else?: Less spicy", sent_at: NOW.toISOString(), channel: "form" },
+      { sender: "0199", text: "Karipap 3 bungkus, ambil tomorrow 9am, Anything else?: Less spicy", sent_at: MIDNIGHT, channel: "form" },
     ]);
+  });
+  it("stamp-less rows get the same times on every read, 1 ms apart in file order", () => {
+    const csv = "Name,Order\nAli,Karipap 3\nSiti,Kuih 2";
+    const first = formRowsToMessages(parseCsv(csv), NOW);
+    expect(first.map((m) => m.sent_at)).toEqual([MIDNIGHT, "2026-12-04T16:00:00.001Z"]);
+    expect(formRowsToMessages(parseCsv(csv), new Date(NOW.getTime() + 3600_000))).toEqual(first);
   });
   it("skips rows with nothing to read and an empty file", () => {
     expect(formRowsToMessages(parseCsv("Timestamp,Name,Order\n4/12/2026 9:00,Ali,"), NOW)).toEqual([]);

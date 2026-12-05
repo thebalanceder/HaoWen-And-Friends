@@ -18,7 +18,8 @@ export async function POST(req: Request) {
       sampleMessages(own.shop.name, new Date()).map((m) => processMessage(own.shop.id, m, serverDb())),
     );
     return NextResponse.json({ results });
-  } catch {
+  } catch (e) {
+    console.error("demo: paste failed", e);
     return fail(500, "Could not read sample chats. Try again.");
   }
 }

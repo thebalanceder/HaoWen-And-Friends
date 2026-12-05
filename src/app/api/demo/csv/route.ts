@@ -1,6 +1,6 @@
 // POST {shopId, csv}: a Google Form CSV run through processMessage into the visitor's demo shop. Same reply as /api/demo/paste.
 import { NextResponse } from "next/server";
-import { formRowsToMessages, parseCsv } from "@/lib/formCsv";
+import { formRowsToMessages, MAX_CSV_ROWS, parseCsv } from "@/lib/formCsv";
 import { processMessage } from "@/lib/process";
 import { serverDb } from "@/lib/serverDb";
 import { fail, ownShop } from "../own";
@@ -18,12 +18,14 @@ export async function POST(req: Request) {
   const now = new Date();
   const rows = formRowsToMessages(parseCsv(csv), now);
   if (rows.length === 0) return fail(400, "No order rows in this CSV");
+  if (rows.length > MAX_CSV_ROWS) return fail(413, `Too many rows (max ${MAX_CSV_ROWS})`);
   // shortcut: like the paste demo, the form's Timestamps are replaced by "just now" so "esok" lands on Tonight
   const recent = rows.slice(0, 20).map((m, i, all) => ({ ...m, sent_at: new Date(now.getTime() - (all.length - i) * 60_000).toISOString() }));
   try {
     const results = await Promise.all(recent.map((m) => processMessage(own.shop.id, m, serverDb())));
     return NextResponse.json({ results });
-  } catch {
+  } catch (e) {
+    console.error("demo: csv failed", e);
     return fail(500, "Could not read the CSV rows. Try again.");
   }
 }

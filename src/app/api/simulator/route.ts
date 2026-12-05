@@ -16,7 +16,8 @@ export async function POST(req: Request) {
   if (!own) return fail(404, "Not your demo shop");
   try {
     return NextResponse.json(await processMessage(own.shop.id, simulatorMessage(body.data.text, new Date()), serverDb()));
-  } catch {
+  } catch (e) {
+    console.error("simulator: process failed", e);
     return fail(500, "Could not process simulated message. Try again.");
   }
 }
