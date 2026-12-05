@@ -21,7 +21,6 @@ export type OrderCard = {
   lines: OrderLine[];
   track: Track; // tracker step: orders.status + orders.stage
   trackToken: string; // public /track/<token> for this order
-  customerToken: string; // the customer's own /track/<token> (all their orders)
   notice: NoticeChannel; // how a status notice reaches the customer
   phone: string | null;
 };
@@ -29,7 +28,7 @@ export type OrderCard = {
 type Row = {
   id: string; customer_id: string; display_name: string; pickup_at: string | Date | null; status: Order["status"];
   pay_status: Order["pay_status"]; changed: boolean; item_id: string; item: string; unit: string; qty: number;
-  unit_price: string | number; stage: Stage; track_token: string; customer_token: string; channel: string;
+  unit_price: string | number; stage: Stage; track_token: string; channel: string;
   phone: string | null; email: string | null;
 };
 
@@ -52,7 +51,7 @@ export async function loadOrderCards(
   if (opts.ids?.length === 0) return [];
   const { rows } = await q.query<Row>(`
     select o.id, o.customer_id, c.display_name, o.pickup_at, o.status, o.pay_status, o.changed, o.stage, o.track_token,
-           c.track_token as customer_token, c.channel, c.phone, c.email,
+           c.channel, c.phone, c.email,
            l.item_id, i.name as item, i.unit, l.qty, l.unit_price
     from orders o join customers c on c.id = o.customer_id
     left join order_lines l on l.order_id = o.id left join items i on i.id = l.item_id
@@ -66,7 +65,7 @@ export async function loadOrderCards(
         id: r.id, customerId: r.customer_id, customer: r.display_name,
         pickupAt: r.pickup_at ? new Date(r.pickup_at).toISOString() : null,
         status: r.status, payStatus: r.pay_status, changed: r.changed, total: 0, lines: [],
-        track: trackOf(r.status, r.stage), trackToken: String(r.track_token), customerToken: String(r.customer_token),
+        track: trackOf(r.status, r.stage), trackToken: String(r.track_token),
         notice: noticeChannel(r), phone: r.phone,
       };
       out.set(r.id, o);
@@ -79,8 +78,8 @@ export async function loadOrderCards(
 }
 
 export type QtyChange = { item: string; before: number; after: number };
-/** What the card's Undo button undoes: the order's latest cancel, collected or change that isn't undone yet (#157). */
-export type UndoKind = "order_cancelled" | "order_done" | "order_changed";
+/** What the card's Undo button undoes: the order's latest cancel, collected, status step or change that isn't undone yet (#157). */
+export type UndoKind = "order_cancelled" | "order_done" | "order_changed" | "order_stage";
 export type UndoTarget = { id: number; kind: UndoKind };
 export type OrderView = OrderCard & { change: QtyChange[] | null; undo: UndoTarget | null };
 
@@ -104,7 +103,7 @@ async function undoTargets(q: Query, shopId: string): Promise<Map<string, UndoTa
   const { rows } = await q.query<{ entity_id: string; id: number | string; kind: UndoKind }>(`
     select distinct on (a.entity_id) a.entity_id, a.id, a.kind
     from activity_log a
-    where a.shop_id = $1 and a.entity = 'orders' and a.kind in ('order_cancelled', 'order_done', 'order_changed')
+    where a.shop_id = $1 and a.entity = 'orders' and a.kind in ('order_cancelled', 'order_done', 'order_changed', 'order_stage')
       and not exists (select 1 from activity_log u where u.undoes = a.id)
     order by a.entity_id, a.id desc`, [shopId]);
   return new Map(rows.map((r) => [r.entity_id, { id: Number(r.id), kind: r.kind }]));

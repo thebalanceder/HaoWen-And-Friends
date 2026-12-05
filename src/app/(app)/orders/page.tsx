@@ -162,7 +162,7 @@ function OrderNotify({ order, ctx }: { order: OrderView; ctx: Ctx }) {
     <Notify
       key={`${order.id}-${order.track}`} // a new step starts a fresh message
       orderId={order.id} channel={order.notice} phone={order.phone} emailReady={ctx.emailOn} lang={ctx.lang}
-      customerLink={`${ctx.origin}/track/${order.customerToken}`}
+      link={url} // the same link the notice carries: one per order (#207)
       text={noticeText({ customer: order.customer, shop: ctx.shop, track: order.track, url }, ctx.lang)}
     />
   );

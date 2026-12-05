@@ -55,7 +55,7 @@ export async function undo(db: Db, shopId: string, activityId: number): Promise<
       // shortcut: restoring an older change overwrites later ones
       await tx.query(`
         update orders o set pickup_at = b.pickup_at, payment_method = b.payment_method, status = b.status,
-          pay_status = b.pay_status, changed = b.changed
+          pay_status = b.pay_status, changed = b.changed, stage = coalesce(b.stage, o.stage)
         from jsonb_populate_record(null::orders, $2::text::jsonb) b where o.id = $1`, [id, JSON.stringify(row.before)]);
       await tx.query(`delete from order_lines where order_id = $1`, [id]);
       await tx.query(`

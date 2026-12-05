@@ -2,6 +2,7 @@
 // No login. Reads only what loadTrack returns: shop name, items, pickup time, status. Never names, phones or prices.
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { notFound } from "next/navigation";
 import { Card } from "@/components/Card";
 import { Icon } from "@/components/Icon";
 import { LANG_COOKIE, toLang } from "@/components/lang";
@@ -22,8 +23,9 @@ export default async function TrackPage({ params, searchParams }: {
   const s = (k: StringKey) => t(lang, k);
   const view = await loadTrack(serverDb(), (await params).token).catch((e) => {
     console.error("track: load failed", e);
-    return null;
+    return undefined; // DB trouble: the page says the link can't be shown, not a 404
   });
+  if (view === null) notFound(); // unknown or malformed token
   const other = lang === "ms" ? "en" : "ms";
 
   return (
