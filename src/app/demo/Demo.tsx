@@ -1,6 +1,7 @@
 "use client";
 // P09 Try demo, U7 redesign: a private copy of both seed shops per visitor. Desktop: the simulated customer phone on a
 // dark stage next to the live seller view. Phone: one at a time behind a Pelanggan / Penjual switch.
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
@@ -251,8 +252,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
         <header className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <Link href="/" className="inline-flex min-h-11 items-center gap-2 rounded-control text-text">
-              <span aria-hidden="true" className="grid size-8 place-items-center rounded-control bg-highlight font-display font-semibold text-canvas">K</span>
-              <span className="font-display text-xl font-semibold">KedaiAgent</span>
+              <Image src="/logo-dark.png" alt="KedaiAgent" width={1052} height={220} priority className="h-8 w-auto" />
             </Link>
             <span className="hidden rounded-full bg-raised px-3 py-1 text-sm text-muted sm:inline">{s("demo.sample_data")}</span>
           </div>

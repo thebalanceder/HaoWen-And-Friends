@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -20,7 +21,7 @@ export default async function LoginPage() {
 
   return (
     <main className="mx-auto grid max-w-120 gap-2 px-4 py-8 sm:py-12">
-      <p className="text-lg font-semibold tracking-tight">KedaiAgent</p>
+      <Image src="/logo.png" alt="KedaiAgent" width={1059} height={231} priority className="h-9 w-auto" />
       <PageHeader title={s("login.title")} subtitle={s("login.intro")} lang={lang} />
       <Card>
         <LoginForm lang={lang} />

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { buttonClass } from "@/components/Button";
@@ -138,9 +139,8 @@ export default async function Home() {
     <div className="min-h-dvh bg-canvas text-text">
       <header className="border-b border-hairline">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-display text-xl font-semibold">
-            <Icon name="moon" className="size-5 text-primary" />
-            <span>KedaiAgent</span>
+          <Link href="/" className="inline-flex min-h-11 items-center">
+            <Image src="/logo.png" alt="KedaiAgent" width={1059} height={231} priority className="h-8 w-auto" />
           </Link>
           <div className="flex items-center gap-1 sm:gap-2">
             <Link href="/tonight" className={`${buttonClass("quiet")} px-3`}>
