@@ -142,9 +142,10 @@ export async function complaint(q: Query, shopId: string, customerId: string, me
 export const DRAFT_FALLBACK =
   "Terima kasih! Kami semak dulu dan balas sekejap lagi ya. / Thanks! We'll check and get back to you shortly.";
 
-/** What a draft may quote: each active menu item's own price (`items`, by name or alias), amounts it may quote on their own
- *  (`prices`: this customer's order totals), and the 8 `weekDays` dates. */
-export type Grounding = { prices: number[]; items?: { names: string[]; price: number }[]; dates?: string[] };
+/** What a draft may quote: each active menu item's own price (`items`, by name or alias; `ordered`: other unit prices this
+ *  customer's orders hold for it, #206), amounts it may quote on their own (`prices`: this customer's order totals), and
+ *  the 8 `weekDays` dates. */
+export type Grounding = { prices: number[]; items?: { names: string[]; price: number; ordered?: number[] }[]; dates?: string[] };
 
 const sen = (n: number) => Math.round(n * 100);
 
@@ -166,7 +167,10 @@ const MONTHS = new Map<string, number>(
  *  day first); "Disember 5" or "5hb" aren't checked, add them if drafts start writing dates that way. */
 export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
   const totals = new Set(allowed.prices.map(sen));
-  const names = (allowed.items ?? []).flatMap((it) => it.names.map((n) => ({ n: n.toLowerCase(), price: sen(it.price) })));
+  const names = (allowed.items ?? []).flatMap((it) => {
+    const prices = new Set([it.price, ...(it.ordered ?? [])].map(sen));
+    return it.names.map((n) => ({ n: n.toLowerCase(), prices }));
+  });
   const amounts = [
     ...[...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)].map((m) => ({ i: m.index, v: m[1].replace(/,/g, "") + (m[2] ?? "") })),
     ...[...draft.matchAll(/\b(\d+(?:\.\d{1,2})?)\s*ringgit\b/gi)].map((m) => ({ i: m.index, v: m[1] })),
@@ -181,7 +185,7 @@ export function checkDraft(draft: string, allowed: Grounding): { draft: string; 
       /(?:^|[.,!?:;\n]|(?<![\p{L}\d])(?:harga|price|ada|kak|akak|sis|bro|abang|ya|ye|yer|ok|okay|for|nak|mahu|mau|ambil|order|beli|boleh|dah|the|a|satu)\s|(?<![\p{L}\d.,])\d+\s+(?:(?:helai|kotak|pek|biji|pcs|keping|bekas|balang|botol|unit|set|pasang)\s+)?)\s*$/u.test(name.slice(0, name.length - x.n.length)));
     const len = Math.max(0, ...ends.map((x) => x.n.length));
     const tied = ends.filter((x) => x.n.length === len);
-    return tied.length > 0 && tied.every((x) => x.price === v); // two items sharing an alias: only a price both have
+    return tied.length > 0 && tied.every((x) => x.prices.has(v)); // two items sharing an alias: only a price both have
   });
   const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
   const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));

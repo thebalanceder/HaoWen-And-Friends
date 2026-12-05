@@ -4,12 +4,15 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/lib/orders";
+import { checkDraft } from "@/lib/orders";
+import { draftGrounding } from "@/lib/process";
 import { approveDraft, discardDraft, loadDrafts, repriceMentions, waLink } from "@/lib/replies";
 
 const KUIH = "a0000000-0000-4000-8000-000000000001";
 const AYU = "a0000000-0000-4000-8000-000000000051";
 const SERI_MUKA = "b0000000-0000-4000-8000-000000000001";
 const KARIPAP = "b0000000-0000-4000-8000-000000000003";
+const DINA = "d0000000-0000-4000-8000-000000000004"; // order: 2 × Kuih lapis RM10 + 1 × Karipap RM8 = RM28
 const BEN_ORDER = "f0000000-0000-4000-8000-000000000004"; // 3 × Seri muka, changed from 2
 const AINA_ORDER_MSG = "e0000000-0000-4000-8000-000000000005"; // "kak nak 2 kotak seri muka esok ambik pagi, cod ye"
 const BEN_CHANGE_MSG = "e0000000-0000-4000-8000-000000000010"; // "eh tukar jadi 3 ye"
@@ -101,12 +104,20 @@ describe("loadDrafts: prices and dates filled from the DB", () => {
     expect((await shown(id)).text).toBe("Baik Aina, dah catat ye 😊");
   });
 
-  it("a price edited in Settings shows in the waiting draft", async () => {
+  it("a menu price change after the order keeps the order's own price (#206)", async () => {
     const id = await draft(AINA_ORDER_MSG, "Baik Aina 😊");
     await db.query(`update items set price = 13 where id = $1`, [SERI_MUKA]);
     const d = await shown(id);
-    expect(d.text).toContain("2 × Seri muka (kotak) = RM26.00");
-    expect(d.text).toContain("Jumlah RM26.00");
+    expect(d.text).toContain("2 × Seri muka (kotak) = RM24.00");
+    expect(d.text).toContain("Jumlah RM24.00");
+  });
+
+  it("the price check passes a draft quoting the order's price after a menu change (#206)", async () => {
+    await db.query(`update items set price = 9 where id = $1`, [KARIPAP]);
+    const g = await draftGrounding(db, KUIH, DINA, new Date());
+    expect(checkDraft("Baik Dina, karipap RM8, jumlah RM28", g).reason).toBeNull(); // her order's price
+    expect(checkDraft("Karipap RM9 sepek", g).reason).toBeNull(); // today's menu price
+    expect(checkDraft("Karipap RM7 sepek", g).reason).toBe("ungrounded_draft");
   });
 
   it("a change reply shows the order the change was made to", async () => {
