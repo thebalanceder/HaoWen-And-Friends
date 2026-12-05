@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approveReply, cleanName, handleTelegramUpdate, hasSecret, receiveTelegramUpdate, sendApprovedReply, sendTelegram,
+  startCode,
   TelegramUpdate,
 } from "@/lib/channels/telegram";
 import type { ProcessResult } from "@/lib/schemas";
@@ -201,6 +202,46 @@ describe("P20 Telegram", () => {
 
     await db.query(`update shops set telegram_enabled = (id = $1)`, [SHOP]);
     expect((await receiveTelegramUpdate(db, update("start"), undefined, { send })).kind).toBe("asked_name");
+  });
+
+  it("startCode reads only a shop id from /start", () => {
+    expect(startCode(`/start ${SHOP}`)).toBe(SHOP);
+    expect(startCode(`/start@KedaiBot ${SHOP.toUpperCase()}`)).toBe(SHOP);
+    expect(startCode("/start")).toBeNull();
+    expect(startCode("/start hello")).toBeNull();
+    expect(startCode(`hi ${SHOP}`)).toBeNull();
+    expect(startCode(undefined)).toBeNull();
+  });
+
+  it("a seller's link ties the chat to their shop, routes later messages there, and can be re-linked", async () => {
+    const SHOP2 = "a0000000-0000-4000-8000-000000000051";
+    const owner = "b0000000-0000-4000-8000-000000000001";
+    await db.query(`update shops set owner_user_id = $1`, [owner]);
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const process = vi.fn().mockResolvedValue(processed);
+    const at = (id: number, text: string) =>
+      TelegramUpdate.parse({ update_id: id, message: { message_id: id, chat, from, date: 1764720000 + id, text } });
+    // TELEGRAM_SHOP_ID points at SHOP, but the link wins.
+    expect((await receiveTelegramUpdate(db, at(10, `/start ${SHOP2}`), SHOP, { send, process })).kind).toBe("asked_name");
+    await receiveTelegramUpdate(db, at(11, "Aina"), SHOP, { send, process });
+    await receiveTelegramUpdate(db, at(12, "nak 2 pek"), SHOP, { send, process });
+    expect(process).toHaveBeenCalledWith(SHOP2, expect.objectContaining({ text: "nak 2 pek" }), db);
+    expect(await count(`select count(*)::int as n from customers where shop_id = $1 and channel_ref = $2`, [SHOP2, CHAT])).toBe(1);
+    expect(await count(`select count(*)::int as n from customers where shop_id = $1 and channel_ref = $2`, [SHOP, CHAT])).toBe(0);
+
+    await receiveTelegramUpdate(db, at(13, `/start ${SHOP}`), undefined, { send, process });
+    await receiveTelegramUpdate(db, at(14, "Aina"), undefined, { send, process });
+    await receiveTelegramUpdate(db, at(15, "nak 3 kotak"), undefined, { send, process });
+    expect(process).toHaveBeenLastCalledWith(SHOP, expect.objectContaining({ text: "nak 3 kotak" }), db);
+  });
+
+  it("a code for a shop nobody owns does not link the chat", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const at = TelegramUpdate.parse({ ...UPDATES.start, message: { ...UPDATES.start.message, text: `/start ${SHOP}` } });
+    expect(await receiveTelegramUpdate(db, at, undefined, { send })).toEqual({ kind: "ignored", reason: "no telegram shop" });
+    expect(await count(`select count(*)::int as n from telegram_chats`)).toBe(0);
+    err.mockRestore();
   });
 
   it("a name with line breaks and control characters is cleaned", async () => {

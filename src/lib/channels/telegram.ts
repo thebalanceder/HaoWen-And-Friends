@@ -1,6 +1,7 @@
 // P20 Telegram input adapter (bonus channel). Webhook updates become NormalizedMessages for
-// processMessage; approved draft replies go back through the bot. The shop is TELEGRAM_SHOP_ID, else the
-// one owned telegram_enabled shop (none or several: updates are ignored). Secrets live in env, never in git.
+// processMessage; approved draft replies go back through the bot. A seller's link t.me/<bot>?start=<shop id>
+// ties the chat to that shop (telegram_chats); an unlinked chat falls back to TELEGRAM_SHOP_ID, else the one
+// owned telegram_enabled shop (none or several: updates are ignored). Secrets live in env, never in git.
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
@@ -88,6 +89,25 @@ export type TelegramOutcome =
 export const cleanName = (s: string) =>
   s.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, 80);
 const START = /^\/start(?:@\w+)?(?:\s|$)/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The shop id in `/start <shop id>`, sent when a customer opens the seller's t.me link; else null. */
+export function startCode(text: string | undefined): string | null {
+  const code = text?.match(/^\/start(?:@\w+)?\s+(\S+)/i)?.[1];
+  return code && UUID.test(code) ? code.toLowerCase() : null;
+}
+
+/** The shared bot's @username from getMe, or null when no token is set or Telegram does not answer. */
+export async function botUsername(): Promise<string | null> {
+  if (!process.env.TELEGRAM_BOT_TOKEN) return null;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken()}/getMe`, { next: { revalidate: 3600 } });
+    const json = (await res.json()) as { result?: { username?: string } };
+    return json.result?.username ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export async function handleTelegramUpdate(
   shopId: string,
@@ -149,20 +169,37 @@ export async function handleTelegramUpdate(
   return { kind: "message", customer_id: customer.id, result };
 }
 
-/** Webhook entry: resolve the shop, skip a redelivered update_id, then handle the update once. */
+/** Webhook entry: resolve the shop (seller link, then env/single-shop fallback), skip a redelivered update_id, then handle the update once. */
 export async function receiveTelegramUpdate(
   db: Db,
   update: TelegramUpdate,
   envShopId: string | undefined,
   deps: TelegramDeps = {},
 ): Promise<TelegramOutcome> {
-  let shopId = envShopId;
+  const chatId = update.message ? String(update.message.chat.id) : null;
+  let shopId: string | undefined;
+  const code = startCode(update.message?.text);
+  if (chatId && code) {
+    // Only an owned shop can be linked; a stale or forged code falls through to the chat's old link.
+    const linked = await db.query(
+      `insert into telegram_chats (chat_id, shop_id) select $1, id from shops where id = $2 and owner_user_id is not null
+       on conflict (chat_id) do update set shop_id = excluded.shop_id, linked_at = now() returning shop_id`,
+      [chatId, code],
+    );
+    if (linked.rows.length) shopId = code;
+  }
+  if (!shopId && chatId) {
+    shopId = (
+      await db.query<{ shop_id: string }>(`select shop_id from telegram_chats where chat_id = $1`, [chatId])
+    ).rows[0]?.shop_id;
+  }
+  shopId ??= envShopId;
   if (!shopId) {
     const shops = (
       await db.query<{ id: string }>(`select id from shops where telegram_enabled and owner_user_id is not null limit 2`)
     ).rows;
     if (shops.length !== 1) {
-      console.error(`telegram webhook: ${shops.length ? "several" : "no"} telegram_enabled shops; set TELEGRAM_SHOP_ID`);
+      console.error(`telegram webhook: chat not linked and ${shops.length ? "several" : "no"} telegram_enabled shops; set TELEGRAM_SHOP_ID`);
       return { kind: "ignored", reason: "no telegram shop" };
     }
     shopId = shops[0].id;
