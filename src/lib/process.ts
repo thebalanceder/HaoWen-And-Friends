@@ -2,6 +2,7 @@
 import { loggedCall } from "./aiCalls";
 import { AiInvalid, AiPaused } from "./ilmu";
 import { applyAi, asksOrderStatus, checkDraft, complaint, COMPLAINT_REPLY,finishMessage, loadItems, namesOtherCustomer, openOrders, OutOfStock, saveIncoming, similarReplies, statusReply, type Db, type Grounding, type Outcome, type Query } from "./orders";
+import { stripSummary } from "./replies";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
 
 function noDb(): Db {
@@ -125,7 +126,9 @@ async function readMessage(db: Db, shopId: string, customerId: string, messageId
     return { message_id: messageId, status, ai: null, order_id: null, review_reason: reason, candidate_order_ids: [] };
   }
 
-  ai = { ...ai, pickup: tidyPickup(ai.pickup, m.text),
+  // the summary lines are the DB's, added when the draft is shown; a draft that was only those still confirms
+  const draft = stripSummary(ai.draft);
+  ai = { ...ai, draft: draft || (ai.draft ? "Terima kasih! / Thank you!" : ""), pickup: tidyPickup(ai.pickup, m.text),
     change: ai.change && { ...ai.change, target: { ...ai.change.target, pickup: tidyPickup(ai.change.target.pickup, m.text) } } };
   // the model reads "kurang 1 kotak" as add 1; a reported problem must never edit or create an order
   if ((ai.label === "change" || ai.label === "order") && reportsProblem(m.text)) ai = { ...ai, label: "complaint", lines: [], change: null, draft: COMPLAINT_REPLY }; // model draft confirms the wrong edit (#89)
