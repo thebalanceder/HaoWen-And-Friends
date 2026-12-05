@@ -1,6 +1,7 @@
 // P07 Orders data layer. Reads only: every order write goes through fix.ts (B1's functions, #32).
 import type { Db, Query } from "@/lib/orders";
 import type { Order } from "@/lib/schemas";
+import { noticeChannel, trackOf, type NoticeChannel, type Stage, type Track } from "@/lib/tracker";
 import { b1Fixes, runFix, type FixResult, type OrderFixes } from "./fix";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,12 +19,18 @@ export type OrderCard = {
   changed: boolean;
   total: number; // RM, from the DB's unit_price (never from the AI)
   lines: OrderLine[];
+  track: Track; // tracker step: orders.status + orders.stage
+  trackToken: string; // public /track/<token> for this order
+  customerToken: string; // the customer's own /track/<token> (all their orders)
+  notice: NoticeChannel; // how a status notice reaches the customer
+  phone: string | null;
 };
 
 type Row = {
   id: string; customer_id: string; display_name: string; pickup_at: string | Date | null; status: Order["status"];
   pay_status: Order["pay_status"]; changed: boolean; item_id: string; item: string; unit: string; qty: number;
-  unit_price: string | number;
+  unit_price: string | number; stage: Stage; track_token: string; customer_token: string; channel: string;
+  phone: string | null; email: string | null;
 };
 
 /** jsonb read back as text-in-jsonb (live postgres.js writes) or as an object: always an object, or null. */
@@ -44,7 +51,8 @@ export async function loadOrderCards(
 ): Promise<OrderCard[]> {
   if (opts.ids?.length === 0) return [];
   const { rows } = await q.query<Row>(`
-    select o.id, o.customer_id, c.display_name, o.pickup_at, o.status, o.pay_status, o.changed,
+    select o.id, o.customer_id, c.display_name, o.pickup_at, o.status, o.pay_status, o.changed, o.stage, o.track_token,
+           c.track_token as customer_token, c.channel, c.phone, c.email,
            l.item_id, i.name as item, i.unit, l.qty, l.unit_price
     from orders o join customers c on c.id = o.customer_id
     left join order_lines l on l.order_id = o.id left join items i on i.id = l.item_id
@@ -58,6 +66,8 @@ export async function loadOrderCards(
         id: r.id, customerId: r.customer_id, customer: r.display_name,
         pickupAt: r.pickup_at ? new Date(r.pickup_at).toISOString() : null,
         status: r.status, payStatus: r.pay_status, changed: r.changed, total: 0, lines: [],
+        track: trackOf(r.status, r.stage), trackToken: String(r.track_token), customerToken: String(r.customer_token),
+        notice: noticeChannel(r), phone: r.phone,
       };
       out.set(r.id, o);
     }
@@ -117,19 +127,20 @@ function qtyChange(o: OrderCard, before: Record<string, unknown> | undefined, na
 }
 
 /** Orders page: live orders by pickup, then recently collected or cancelled ones. Each with its last change. */
-export async function loadOrders(q: Query, shopId: string, now = new Date()): Promise<{ live: OrderView[]; closed: OrderView[] }> {
-  const [live, closed, changes, undos, items] = await Promise.all([
+export async function loadOrders(q: Query, shopId: string, now = new Date()): Promise<{ shop: string; live: OrderView[]; closed: OrderView[] }> {
+  const [live, closed, changes, undos, items, shop] = await Promise.all([
     loadOrderCards(q, shopId, { statuses: LIVE }),
     loadOrderCards(q, shopId, { statuses: ["done", "cancelled"] }),
     lastChanges(q, shopId),
     undoTargets(q, shopId),
     q.query<{ id: string; name: string }>(`select id, name from items where shop_id = $1`, [shopId]),
+    q.query<{ name: string }>(`select name from shops where id = $1`, [shopId]),
   ]);
   const names = new Map(items.rows.map((i) => [i.id, i.name]));
   const view = (o: OrderCard): OrderView =>
     ({ ...o, change: qtyChange(o, changes.get(o.id), names), undo: undos.get(o.id) ?? null });
   const recent = (o: OrderCard) => !o.pickupAt || Date.parse(o.pickupAt) > now.getTime() - CLOSED_FOR_MS;
-  return { live: live.map(view), closed: closed.filter(recent).map(view) };
+  return { shop: shop.rows[0]?.name ?? "", live: live.map(view), closed: closed.filter(recent).map(view) };
 }
 
 /** Cancel or mark collected. Only a live order of this shop goes on to B1; anything else is refused here. */

@@ -13,6 +13,7 @@ import { formatApiError, type ApiErrorBody } from "@/lib/demo";
 import type { ShopConfig } from "@/lib/schemas";
 import { COPY } from "./copy";
 import { ItemSheet } from "./ItemSheet";
+import { TelegramCard } from "./TelegramCard";
 
 type ShopSummary = { id: string; name: string; business_type: string; is_demo: boolean };
 type ConfigResponse = { shopId: string | null; config: ShopConfig | null; shops: ShopSummary[] };
@@ -41,7 +42,6 @@ export default function ShopSettingsPage() {
   const [editing, setEditing] = useState<number | null>(null);
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [bot, setBot] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async (id?: string | null) => {
     setLoading(true);
@@ -49,7 +49,6 @@ export default function ShopSettingsPage() {
     setSavedMsg(null);
     setRemoved(null);
     setEditing(null);
-    setCopied(false);
     try {
       const url = id ? `/api/setup/config?shop=${encodeURIComponent(id)}` : "/api/setup/config";
       let res: Response;
@@ -248,8 +247,6 @@ export default function ShopSettingsPage() {
     setEditing(config.items.length);
   };
 
-  // Opening this link sends `/start <shop id>` to the shared bot, which ties the chat to this shop.
-  const link = bot ? `https://t.me/${bot}?start=${shopId}` : null;
   const editingItem = editing != null ? config.items[editing] : undefined;
 
   return (
@@ -325,30 +322,8 @@ export default function ShopSettingsPage() {
         </div>
       </Card>
 
-      {/* Telegram: customers who open this link reach this shop's Inbox (#196) */}
-      <Card>
-        <h2 className="text-xl font-semibold">{c.telegram}</h2>
-        {link ? (
-          <>
-            <p className="text-sm text-muted">{c.telegramHint}</p>
-            <a href={link} target="_blank" rel="noreferrer" className="break-all text-sm font-medium underline">
-              {link}
-            </a>
-            <div>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
-                }}
-              >
-                {copied ? c.telegramCopied : c.telegramCopy}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <p className="text-sm text-muted">{c.telegramOff}</p>
-        )}
-      </Card>
+      {/* Telegram: the shop's own bot, or the shared bot's link; plus the bot texts */}
+      <TelegramCard shopId={shopId} sharedBot={bot} c={c} />
 
       {/* Items: collapsed rows, each opens the edit sheet */}
       <Card className="p-0!">
