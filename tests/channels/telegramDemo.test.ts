@@ -48,7 +48,9 @@ describe("Try demo Telegram", () => {
     expect(process).not.toHaveBeenCalled();
 
     const c = await demoTelegram(SHOP, "nak 2 kotak seri muka esok", db, now, { process });
-    expect(c).toMatchObject({ replies: [], outcome: { kind: "message", result: processed } });
+    // The seeded order came from this message, so the bot acknowledges it right away (items, total, pickup).
+    expect(c).toMatchObject({ outcome: { kind: "message", result: processed, acknowledged: true } });
+    expect(c.replies).toEqual([expect.stringMatching(/Aina[\s\S]*RM28\.00[\s\S]*06\/12\/2026 10:00/)]);
     expect(process.mock.calls[0][1]).toMatchObject({
       sender: String(demoChatId(SHOP)), channel: "telegram", text: "nak 2 kotak seri muka esok", sent_at: now.toISOString(),
     });
