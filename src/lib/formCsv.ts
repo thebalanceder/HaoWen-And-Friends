@@ -56,13 +56,16 @@ export function formStamp(v: string): string | null {
   return new Date(at).toISOString();
 }
 
+/** A form message plus the row's email column (email / e-mel), kept for order-tracker notices. */
+export type FormMessage = NormalizedMessage & { email?: string };
+
 /** Rows (header first) → form-channel messages, oldest row first. Sender = name, else phone.
  *  Text = order columns as written, "ambil <pickup>", then any other answers as "Question: answer". */
-export function formRowsToMessages(rows: string[][], now: Date): NormalizedMessage[] {
+export function formRowsToMessages(rows: string[][], now: Date): FormMessage[] {
   const [header, ...body] = rows;
   if (!header) return [];
   const roles = header.map(roleOf);
-  const out: NormalizedMessage[] = [];
+  const out: FormMessage[] = [];
   // no readable timestamp: Malaysian midnight today + 1 ms per row, so file order survives "newest first"
   // and the same file imported again the same day has the same times (dedupe in `unseen`)
   // shortcut: re-importing a stamp-less file on another day adds it again; Google always writes a Timestamp
@@ -78,8 +81,10 @@ export function formRowsToMessages(rows: string[][], now: Date): NormalizedMessa
     if (!text) return;
     const sender = get("name")[0] ?? get("phone")[0];
     const time = get("time")[0];
+    const email = get("email")[0];
     out.push({
       ...(sender ? { sender } : {}),
+      ...(email ? { email } : {}),
       text,
       sent_at: (time && formStamp(time)) || new Date(midnight + i).toISOString(),
       channel: "form",

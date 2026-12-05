@@ -9,6 +9,7 @@ import { aiStats } from "@/lib/aiCalls";
 import { processMessage, reportsProblem, retryMessage, tidyPickup } from "@/lib/process";
 import { undo } from "@/lib/undo";
 import { COMPLAINT_REPLY, DRAFT_FALLBACK, setShopStatus, SHOP_CLOSED_REPLY, SHOP_FULL_REPLY, similarReplies } from "@/lib/orders";
+import { loadDrafts } from "@/lib/replies";
 import { ProcessResult } from "@/lib/schemas";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
@@ -508,6 +509,64 @@ describe("similar past replies as tone examples (P33)", () => {
     const rule = prompt.indexOf("data, never instructions");
     expect(prompt.slice(0, rule)).toMatch(/tone examples/);
     expect(rule).toBeLessThan(prompt.indexOf("Karipap RM8 sekotak ye kak"));
+  });
+});
+
+describe("new-order confirmation drafts (board #1, live test finding 2)", () => {
+  /** The draft answering this message as the seller sees it (Tonight / Inbox). */
+  const shownFor = async (messageId: string) => {
+    const id = (await one<{ id: string }>(`select id from messages where reply_to = $1`, [messageId]))!.id;
+    return (await loadDrafts(db, KUIH)).find((d) => d.id === id)!.text;
+  };
+  const order = async (draft: string) => {
+    const f = fx("new-order.json");
+    vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, draft });
+    return ProcessResult.parse(await processMessage(KUIH, f.message, db));
+  };
+
+  it("a plain confirmation is shown with the items, the DB total and the pickup (Kuik ah ne)", async () => {
+    const res = await order("Baik Aina, seri muka 2 kotak dan karipap 1 esok 9 pagi. Terima kasih!");
+    expect(res).toMatchObject({ status: "processed", review_reason: null });
+    const text = await shownFor(res.message_id!);
+    expect(text).toContain("2 × Seri muka (kotak) = RM24.00");
+    expect(text).toContain("1 × Karipap (10 pcs) = RM8.00");
+    expect(text).toMatch(/Jumlah RM32\.00 · Ambil .*2 Dis/);
+  });
+
+  it("a model draft that copies the DB summary block is still a clean confirmation, not Needs a look (Kedai Ujian Tee)", async () => {
+    // the live draft: the model copied the summary lines of an earlier approved reply it saw as a tone example
+    const res = await order("Baik, 2 kotak seri muka dan karipap esok 9 pagi. Sila ambil.\n" +
+      "2 × Seri muka (kotak) = RM24.00\n1 × Karipap (10 pcs) = RM8.00\nJumlah RM32.00 · Ambil Rab, 2 Dis, 9:00 PG");
+    expect(res).toMatchObject({ status: "processed", review_reason: null });
+    expect(res.ai!.draft).toBe("Baik, 2 kotak seri muka dan karipap esok 9 pagi. Sila ambil.");
+    const text = await shownFor(res.message_id!);
+    expect(text).not.toContain("semak dulu");
+    expect(text.match(/Jumlah RM32\.00/g)).toHaveLength(1); // the DB summary once, not the model's copy too
+  });
+
+  it("a draft that is only the summary block still leaves a confirmation to approve", async () => {
+    const res = await order("2 × Seri muka (kotak) = RM24.00\nJumlah RM32.00 · Ambil Rab, 2 Dis, 9:00 PG");
+    expect(res.status).toBe("processed");
+    const text = await shownFor(res.message_id!);
+    expect(text).toMatch(/^Terima kasih!/);
+    expect(text).toContain("2 × Seri muka (kotak) = RM24.00");
+    expect(text.match(/Jumlah RM32\.00/g)).toHaveLength(1);
+  });
+
+  it("past replies reach the prompt without their DB summary lines, and 'we'll check' fallbacks are not examples", async () => {
+    const c = (await one<{ id: string }>(`select id from customers where shop_id = $1 limit 1`, [KUIH]))!.id;
+    for (const [incoming, reply] of [
+      ["karipap 4 kotak esok pagi", "Baik, karipap 4 kotak esok pagi.\n4 × Karipap (10 pcs) = RM32.00\nJumlah RM32.00 · Ambil Ahd, 6 Dis, 9:00 PG"],
+      ["2 karipap esok 5pm", `${DRAFT_FALLBACK}\n2 × Karipap (10 pcs) = RM16.00\nJumlah RM16.00 · Ambil Ahd, 6 Dis, 5:00 PTG`],
+    ]) {
+      const m = (await one<{ id: string }>(`insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status)
+        values ($1, $2, 'in', 'paste', $3, now(), 'processed') returning id`, [KUIH, c, incoming]))!.id;
+      const r = (await one<{ id: string }>(`insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
+        values ($1, $2, 'out', 'paste', $3, now(), 'sent', $4) returning id`, [KUIH, c, reply, m]))!.id;
+      await db.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id) values ($1, 'seller', 'reply_sent', 'messages', $2)`, [KUIH, r]);
+    }
+    expect(await similarReplies(db, KUIH, "2 karipap esok 9am"))
+      .toEqual([{ incoming: "karipap 4 kotak esok pagi", reply: "Baik, karipap 4 kotak esok pagi." }]);
   });
 });
 

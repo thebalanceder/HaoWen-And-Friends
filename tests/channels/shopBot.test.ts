@@ -1,0 +1,246 @@
+// Per-shop Telegram bots: connect/disconnect (getMe, setWebhook, deleteWebhook), the per-shop webhook route
+// (secret check, every chat goes to that shop, replies through its token), the shared bot's bare /start fix,
+// the menu, the order-received auto reply and the seller's bot texts. Telegram is mocked; DB is PGlite.
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  connectShopBot, DEFAULT_BOT_TEXTS, disconnectShopBot, fillText, saveShopTexts, shopBot,
+} from "@/lib/channels/shopBot";
+import {
+  handleTelegramUpdate, menuText, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
+} from "@/lib/channels/telegram";
+import type { ProcessResult } from "@/lib/schemas";
+
+const SHOP = "a0000000-0000-4000-8000-000000000001";
+const SHOP2 = "a0000000-0000-4000-8000-000000000051";
+const OWNER = "b0000000-0000-4000-8000-000000000001";
+const TOKEN = "123456789:AAEexampleexampleexampleexample1234";
+const SUPABASE_STUB = `
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+`;
+// The seeded order f…01 came from message e…01: 1 Karipap + 2 Kuih lapis, pickup 6 Dec 10:00.
+const processed: ProcessResult = {
+  message_id: "e0000000-0000-4000-8000-000000000001", status: "processed", ai: null,
+  order_id: "f0000000-0000-4000-8000-000000000001", review_reason: null, candidate_order_ids: [],
+};
+const at = (id: number, text: string, chat = 777001) =>
+  TelegramUpdate.parse({ update_id: id, message: { message_id: id, chat: { id: chat }, date: 1764720000 + id, text } });
+
+/** A fake Telegram Bot API: records calls, answers ok unless `fail` names the method. */
+function telegramApi(fail: string[] = []) {
+  const calls: { token: string; method: string; body: Record<string, unknown> }[] = [];
+  const f = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const [, token, method] = String(url).match(/bot([^/]+)\/(\w+)$/)!;
+    calls.push({ token, method, body: JSON.parse(String(init?.body ?? "{}")) });
+    const ok = !fail.includes(method);
+    const result = method === "getMe" ? { username: "KakAinaBot", first_name: "Kak Aina Kuih" } : true;
+    return new Response(JSON.stringify(ok ? { ok, result } : { ok, description: "Unauthorized" }), { status: ok ? 200 : 401 });
+  });
+  return { f: f as unknown as typeof fetch, calls };
+}
+
+describe("per-shop Telegram bots", () => {
+  let db: PGlite;
+  const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0];
+
+  beforeEach(async () => {
+    db = new PGlite();
+    await db.exec(SUPABASE_STUB);
+    await db.exec(readFileSync("supabase/schema.sql", "utf8"));
+    await db.exec(readFileSync("supabase/seed.sql", "utf8"));
+    await db.query(`update shops set owner_user_id = $1`, [OWNER]);
+  }, 60_000);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("connect checks the token with getMe, sets the shop's webhook with a fresh secret, and stores the bot", async () => {
+    const api = telegramApi();
+    expect(await connectShopBot(db, SHOP, ` ${TOKEN} `, "https://kedai.example/", api.f)).toEqual({
+      ok: true, username: "KakAinaBot", name: "Kak Aina Kuih",
+    });
+    expect(api.calls.map((c) => c.method)).toEqual(["getMe", "setWebhook"]);
+    const hook = api.calls[1].body;
+    expect(hook.url).toBe(`https://kedai.example/api/telegram/webhook/${SHOP}`);
+    const bot = await shopBot(db, SHOP);
+    expect(bot).toMatchObject({ bot_token: TOKEN, bot_username: "KakAinaBot", bot_name: "Kak Aina Kuih" });
+    expect(hook.secret_token).toBe(bot!.webhook_secret);
+    expect(bot!.webhook_secret).toMatch(/^[0-9a-f]{48}$/);
+  });
+
+  it("connect refuses a malformed or rejected token, a bot used by another shop, and a failed setWebhook", async () => {
+    const api = telegramApi();
+    expect(await connectShopBot(db, SHOP, "not a token/../x", "https://k", api.f)).toEqual({ ok: false, error: "bad_token" });
+    expect(api.calls).toHaveLength(0); // never reaches Telegram
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await connectShopBot(db, SHOP, TOKEN, "https://k", telegramApi(["getMe"]).f)).toEqual({ ok: false, error: "bad_token" });
+    expect(await connectShopBot(db, SHOP, TOKEN, "https://k", telegramApi(["setWebhook"]).f)).toEqual({ ok: false, error: "telegram" });
+    expect(await shopBot(db, SHOP)).toBeNull();
+    await connectShopBot(db, SHOP, TOKEN, "https://k", api.f);
+    expect(await connectShopBot(db, SHOP2, TOKEN, "https://k", api.f)).toEqual({ ok: false, error: "taken" });
+    err.mockRestore();
+  });
+
+  it("disconnect deletes the webhook and the token, even when Telegram refuses", async () => {
+    await connectShopBot(db, SHOP, TOKEN, "https://k", telegramApi().f);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const api = telegramApi(["deleteWebhook"]);
+    await disconnectShopBot(db, SHOP, api.f);
+    expect(api.calls.map((c) => c.method)).toEqual(["deleteWebhook"]);
+    expect(await shopBot(db, SHOP)).toBeNull();
+    err.mockRestore();
+  });
+
+  it("the shop's webhook route checks that shop's secret, routes every chat to it and replies through its token", async () => {
+    await connectShopBot(db, SHOP, TOKEN, "https://k", telegramApi().f);
+    const secret = (await shopBot(db, SHOP))!.webhook_secret;
+    vi.doMock("@/lib/serverDb", () => ({ serverDb: () => db }));
+    const { POST } = await import("@/app/api/telegram/webhook/[shopId]/route");
+    const api = telegramApi();
+    vi.stubGlobal("fetch", api.f);
+    const post = (shopId: string, s: string | null, body: unknown) =>
+      POST(
+        new Request(`https://k/api/telegram/webhook/${shopId}`, {
+          method: "POST",
+          headers: s ? { "x-telegram-bot-api-secret-token": s } : {},
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ shopId }) },
+      );
+
+    expect((await post(SHOP, "wrong", at(1, "/start"))).status).toBe(401);
+    expect((await post(SHOP, null, at(1, "/start"))).status).toBe(401);
+    expect((await post(SHOP2, secret, at(1, "/start"))).status).toBe(401); // SHOP2 has no bot
+    expect((await post("not-a-uuid", secret, at(1, "/start"))).status).toBe(401);
+    expect(api.calls).toHaveLength(0);
+
+    // A chat linked to SHOP2 on the shared bot still lands in SHOP on SHOP's own bot.
+    await db.query(`insert into telegram_chats (chat_id, shop_id) values ('777001', $1)`, [SHOP2]);
+    const res = await post(SHOP, secret, at(1, "/start"));
+    expect(await res.json()).toEqual({ ok: true, outcome: "asked_name" });
+    expect(api.calls).toEqual([
+      { token: TOKEN, method: "sendMessage", body: { chat_id: "777001", text: DEFAULT_BOT_TEXTS.ask_name } },
+    ]);
+    expect(await one(`select shop_id from customers where channel_ref = '777001'`)).toEqual({ shop_id: SHOP });
+    vi.doUnmock("@/lib/serverDb");
+  });
+
+  it("update_ids are de-duplicated per bot, so two bots with the same update_id both get through", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    expect((await receiveShopBotUpdate(db, SHOP, TOKEN, at(5, "/start"), { send })).kind).toBe("asked_name");
+    expect(await receiveShopBotUpdate(db, SHOP, TOKEN, at(5, "/start"), { send })).toEqual({
+      kind: "ignored", reason: "duplicate update",
+    });
+    expect((await receiveShopBotUpdate(db, SHOP2, "999:x", at(5, "/start"), { send })).kind).toBe("asked_name");
+    expect((await receiveTelegramUpdate(db, at(5, "/start"), SHOP, { send })).kind).toBe("asked_name");
+  });
+
+  it("approved replies and order updates for a shop with its own bot go through that bot", async () => {
+    await connectShopBot(db, SHOP, TOKEN, "https://k", telegramApi().f);
+    const c = await one<{ id: string }>(
+      `insert into customers (shop_id, display_name, channel, channel_ref) values ($1, 'T', 'telegram', '888') returning id`, [SHOP]);
+    const m = await one<{ id: string }>(
+      `insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status)
+       values ($1, $2, 'out', 'telegram', 'Baik', now(), 'draft') returning id`, [SHOP, c!.id]);
+    const api = telegramApi();
+    vi.stubGlobal("fetch", api.f);
+    await sendApprovedReply(db, SHOP, m!.id);
+    expect(api.calls).toEqual([{ token: TOKEN, method: "sendMessage", body: { chat_id: "888", text: "Baik" } }]);
+  });
+
+  it("shared bot: a bare /start or /shop in a linked chat says which shop it is on and how to switch", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    await receiveTelegramUpdate(db, at(1, `/start ${SHOP2}`), undefined, { send });
+    expect(send).toHaveBeenCalledTimes(1); // first link: just the greeting
+
+    send.mockClear();
+    expect((await receiveTelegramUpdate(db, at(2, "/start"), undefined, { send })).kind).toBe("asked_name");
+    expect(send).toHaveBeenCalledTimes(2);
+    const info = send.mock.calls[0][1] as string;
+    expect(info).toContain((await one<{ name: string }>(`select name from shops where id = $1`, [SHOP2]))!.name);
+    expect(info).toContain(SHOP2);
+    expect(info).toMatch(/\/start/);
+    expect(info).toMatch(/link/i);
+
+    send.mockClear();
+    expect(await receiveTelegramUpdate(db, at(3, "/shop"), undefined, { send })).toEqual({ kind: "shop_info", shop_id: SHOP2 });
+    expect(send).toHaveBeenCalledOnce();
+
+    // A start link with a different shop id re-links the chat.
+    await receiveTelegramUpdate(db, at(4, `/start ${SHOP}`), undefined, { send });
+    expect(await one(`select shop_id from telegram_chats where chat_id = '777001'`)).toEqual({ shop_id: SHOP });
+  });
+
+  it("menu lists only available items with DB prices, on welcome and when the customer types menu", async () => {
+    await db.query(`update items set active = false where name = 'Karipap'`);
+    await db.query(`update items set stock_qty = 0 where name = 'Seluar jeans'`);
+    expect(await menuText(db, SHOP, "Menu:")).toBe("Menu:\n• Kuih lapis — RM10.00 / kotak\n• Seri muka — RM12.00 / kotak");
+    expect(await menuText(db, SHOP2, "M")).not.toContain("jeans");
+
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const process = vi.fn();
+    await handleTelegramUpdate(SHOP, at(1, "/start"), db, { send, process });
+    await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send, process });
+    expect(send).toHaveBeenLastCalledWith("777001", expect.stringMatching(/Aina[\s\S]*Seri muka — RM12\.00/));
+    expect(await handleTelegramUpdate(SHOP, at(3, " Menu "), db, { send, process })).toMatchObject({ kind: "menu" });
+    expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("• Kuih lapis — RM10.00 / kotak"));
+    expect(process).not.toHaveBeenCalled();
+  });
+
+  it("a message that creates an order gets the order-received reply right away; others get none", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    await handleTelegramUpdate(SHOP, at(1, "/start"), db, { send });
+    await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send });
+    send.mockClear();
+
+    const out = await handleTelegramUpdate(SHOP, at(3, "nak 2 lapis 1 karipap"), db, {
+      send, process: vi.fn().mockResolvedValue(processed),
+    });
+    expect(out).toMatchObject({ kind: "message", acknowledged: true });
+    expect(send).toHaveBeenCalledOnce();
+    const reply = send.mock.calls[0][1] as string;
+    expect(reply).toContain("Aina");
+    expect(reply).toContain("• 1 x Karipap — RM8.00");
+    expect(reply).toContain("• 2 x Kuih lapis — RM20.00");
+    expect(reply).toContain("RM28.00");
+    // the seed picks up tomorrow 10:00 Malaysia time, so the date moves with the clock
+    expect(reply).toContain(`${new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10).split("-").reverse().join("/")} 10:00`);
+    expect(reply).toMatch(/confirm/);
+    // The seller's confirmation still waits for Approve: the auto reply is not a draft or a sent message.
+    expect(await one(`select count(*)::int as n from messages where text = $1`, [reply])).toEqual({ n: 0 });
+
+    send.mockClear();
+    const noOrder = { ...processed, order_id: null };
+    expect(await handleTelegramUpdate(SHOP, at(4, "ada halal?"), db, { send, process: vi.fn().mockResolvedValue(noOrder) }))
+      .toMatchObject({ acknowledged: false });
+    // An order_id the message did not create (an edit to an older order) is not acknowledged as new.
+    const edit = { ...processed, message_id: "e0000000-0000-4000-8000-000000000002" };
+    expect(await handleTelegramUpdate(SHOP, at(5, "tukar 3 lapis"), db, { send, process: vi.fn().mockResolvedValue(edit) }))
+      .toMatchObject({ acknowledged: false });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("the seller's bot texts replace the defaults, with placeholders filled; empty means default", async () => {
+    expect(fillText("Hi {name} from {shop}: {items} {total} {pickup} {other}", {
+      name: "Aina", shop: "Kak Aina", items: "• 1 x A", total: "RM1.00", pickup: "-",
+    })).toBe("Hi Aina from Kak Aina: • 1 x A RM1.00 - {other}");
+
+    await saveShopTexts(db, SHOP, { ask_name: "Salam dari {shop}! Nama?", welcome: "  ", order_received: "OK {name}, {total}" });
+    expect(await one(`select bot_texts from shops where id = $1`, [SHOP])).toEqual({
+      bot_texts: { ask_name: "Salam dari {shop}! Nama?", order_received: "OK {name}, {total}" },
+    });
+    const shop = (await one<{ name: string }>(`select name from shops where id = $1`, [SHOP]))!.name;
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    await handleTelegramUpdate(SHOP, at(1, "/start"), db, { send });
+    expect(send).toHaveBeenLastCalledWith("777001", `Salam dari ${shop}! Nama?`);
+    await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send });
+    expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("Thanks, Aina!")); // default welcome
+    await handleTelegramUpdate(SHOP, at(3, "nak"), db, { send, process: vi.fn().mockResolvedValue(processed) });
+    expect(send).toHaveBeenLastCalledWith("777001", "OK Aina, RM28.00");
+  });
+});

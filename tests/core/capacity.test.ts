@@ -142,6 +142,15 @@ describe("capacity in processMessage", () => {
     expect(await status(yan)).toBe("open");
   });
 
+  it("an over-capacity order does not use up the day (#204)", async () => {
+    await db.query(`update items set daily_capacity = 20 where name = 'Seri muka'`);
+    expect(await status((await order("Aminah", 3)).order_id!)).toBe("open");
+    expect(await status((await order("Hafiz", 18)).order_id!)).toBe("over_capacity");
+    const farah = await order("Farah", 1);
+    expect(await status(farah.order_id!)).toBe("open");
+    expect((await draft(farah.message_id!))!.text).not.toMatch(/penuh/);
+  });
+
   it("a waiting order that still doesn't fit stays waiting", async () => {
     await order("Zed", 60);
     const yan = (await order("Yan", 5)).order_id!;

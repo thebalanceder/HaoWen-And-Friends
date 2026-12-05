@@ -96,6 +96,12 @@ describe("checkDraft (P28)", () => {
       "Karipap 8 ringgit sepek", "Karipap RM8, total RM32", "Kuih seri muka (RM12)", "Karipap @ RM8", "Semua = RM24",
       "harga karipap ialah RM8", "Karipap adalah RM8 sepek", "Seri muka pandan: cuma RM15", "Ada kak, karipap RM8", "Harga karipap RM8"])(
       "passes an item price or a stated total: %s", (d) => expect(checkDraft(d, pandan).reason).toBeNull());
+    it("passes an item at a price this customer's order holds, after a menu change (#206)", () => {
+      const repriced = { prices: [16], items: [{ names: ["Karipap"], price: 9, ordered: [8] }] };
+      expect(checkDraft("2 Karipap RM8, jumlah RM16", repriced).reason).toBeNull();
+      expect(checkDraft("Karipap RM9 sepek", repriced).reason).toBeNull();
+      expect(checkDraft("Karipap RM10 sepek", repriced)).toEqual(ungrounded);
+    });
     it("leaves a draft with no price unchanged", () =>
       expect(checkDraft("Kuih bahulu tak ada kak, kami semak dulu ya", menu)).toEqual({ draft: "Kuih bahulu tak ada kak, kami semak dulu ya", reason: null }));
     it("still fails safe on a fraction read as a date", () =>

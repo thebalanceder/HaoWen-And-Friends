@@ -1,5 +1,6 @@
 // P08 Draft replies. The AI writes the words; every price and date the customer sees is filled from the DB
 // at the moment the draft is shown, so a price edited in Settings shows in drafts already waiting.
+// An order's own lines keep the price it was placed at (order_lines.unit_price, #206).
 // Nothing here sends anything: approve only records that the seller sent it (copy + wa.me happen on her phone).
 // Telegram customers are the exception: approveReply in channels/telegram.ts sends through the bot.
 import type { Query } from "./orders";
@@ -55,7 +56,7 @@ function pickupText(iso: string, lang: Lang): string {
 /** "2 × Seri muka (kotak) = RM24.00" per line, then "Jumlah RM24.00 · Ambil Sab, 5 Dis, 10:00 PG". */
 async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<string | null> {
   const lines = (await q.query<{ name: string; unit: string; price: string; qty: number; pickup_at: string | null }>(`
-    select i.name, i.unit, i.price, l.qty, o.pickup_at::text as pickup_at
+    select i.name, i.unit, l.unit_price as price, l.qty, o.pickup_at::text as pickup_at
     from orders o join order_lines l on l.order_id = o.id join items i on i.id = l.item_id
     where o.id = $1 and o.status = 'open' order by i.name`, [orderId])).rows; // #192: an over-capacity draft says "full", no total
   if (!lines.length) return null;
@@ -67,6 +68,11 @@ async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<stri
     `${w.total} ${money(total)} · ${w.pickup} ${when}`,
   ].join("\n");
 }
+
+const SUMMARY_LINE = /^\s*(?:\d+\s*[×x]\s*.+=\s*RM\s*[\d.,]+|(?:Jumlah|Total)\s+RM\s*[\d.,]+\s*·.*)\s*$/i;
+/** Drop orderSummary-shaped lines. The DB adds them when a draft is shown, so an approved reply carries them and the
+ *  model copies them from it (board #1: "2 × Karipap (bungkus) = RM18.00" failed checkDraft -> Needs a look). */
+export const stripSummary = (text: string) => text.split("\n").filter((l) => !SUMMARY_LINE.test(l)).join("\n").trim();
 
 /** The order a reply is about: the one its message created, or the one its change was made to. */
 async function orderOf(q: Query, shopId: string, m: { id: string; label: string | null; customer_id: string }, draftAt: string) {
@@ -116,9 +122,9 @@ export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
     let text = repriceMentions(r.text ?? "", items);
     if (r.reply_to) {
       const orderId = await orderOf(q, shopId, { id: r.reply_to, label: r.label, customer_id: r.customer_id }, r.created_at);
-      const extra = orderId ? await orderSummary(q, orderId, lang)
-        : r.label === "question" && r.question ? priceLines(r.question, items, text) : null;
-      if (extra) text = `${text}\n${extra}`;
+      const summary = orderId ? await orderSummary(q, orderId, lang) : null;
+      const extra = summary ?? (r.label === "question" && r.question ? priceLines(r.question, items, text) : null);
+      if (extra) text = [summary ? stripSummary(text) : text, extra].filter(Boolean).join("\n"); // the DB summary once
     }
     return {
       id: r.id, customerId: r.customer_id, customer: r.display_name, phone: r.phone, text, question: r.question,
