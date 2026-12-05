@@ -2,6 +2,8 @@
 // processMessage; approved draft replies go back through the bot. A seller's link t.me/<bot>?start=<shop id>
 // ties the chat to that shop (telegram_chats); an unlinked chat falls back to TELEGRAM_SHOP_ID, else the one
 // owned telegram_enabled shop (none or several: updates are ignored). Secrets live in env, never in git.
+// A shop can also connect its own bot (shopBot.ts): its webhook route sends every chat to that shop and
+// replies through that shop's token. Bot texts are the seller's (shops.bot_texts) with built-in defaults.
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
@@ -9,6 +11,7 @@ import { processMessage } from "../process";
 import { approveDraft, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
 import { logActivity } from "../undo";
+import { fillText, shopBot, shopTexts } from "./shopBot";
 
 const TelegramChat = z.object({ id: z.number() });
 
@@ -29,9 +32,6 @@ export type TelegramUpdate = z.infer<typeof TelegramUpdate>;
 
 /** Empty display_name means we have asked for the customer's name and are waiting for it. */
 export const AWAITING_NAME = "";
-const ASK_NAME = "Hai! Saya KedaiAgent. Siapa nama awak? / Hi! I'm KedaiAgent. What's your name?";
-const welcome = (name: string) =>
-  `Terima kasih, ${name}! Taip pesanan awak di sini. / Thanks, ${name}! Type your order here.`;
 
 /** Constant-time check of Telegram's `X-Telegram-Bot-Api-Secret-Token` header. */
 export function hasSecret(got: string | null, want: string | undefined): boolean {
@@ -47,9 +47,9 @@ const botToken = () => {
   return token;
 };
 
-/** Send one message to a customer's chat. Only called after the seller approves a draft. */
-export async function sendTelegram(chatId: string, text: string): Promise<unknown> {
-  const res = await fetch(`https://api.telegram.org/bot${botToken()}/sendMessage`, {
+/** Send one message to a chat, through `token` (a shop's own bot) or else the shared bot. */
+export async function sendTelegram(chatId: string, text: string, token: string = botToken()): Promise<unknown> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text }),
@@ -58,9 +58,21 @@ export async function sendTelegram(chatId: string, text: string): Promise<unknow
   return res.json();
 }
 
+/** The sender for a shop: its own bot when connected, else the shared bot. For order updates and approvals.
+ *  shortcut: a customer who only ever wrote to the shared bot cannot be reached through the shop's new own bot;
+ *  record the bot per customer if sellers switch bots mid-way. */
+export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string) => Promise<unknown>> {
+  const token = (await shopBot(db, shopId))?.bot_token;
+  return (chatId, text) => sendTelegram(chatId, text, token);
+}
+
+/** Send `text` to a shop's Telegram customer through the right bot. */
+export async function sendToShopChat(db: Db, shopId: string, chatId: string, text: string): Promise<unknown> {
+  return (await shopSender(db, shopId))(chatId, text);
+}
+
 /** Download a Telegram photo as a data URL so ILMU can read it without a public bucket. */
-export async function photoDataUrl(fileId: string): Promise<string> {
-  const token = botToken();
+export async function photoDataUrl(fileId: string, token: string = botToken()): Promise<string> {
   const meta = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`).then(
     (r) => r.json() as Promise<{ result?: { file_path?: string } }>,
   );
@@ -83,12 +95,16 @@ export type TelegramOutcome =
   | { kind: "asked_name"; customer_id: string }
   | { kind: "welcomed"; customer_id: string; name: string }
   | { kind: "named"; customer_id: string; name: string }
-  | { kind: "message"; customer_id: string; result: ProcessResult };
+  | { kind: "menu"; customer_id: string }
+  | { kind: "shop_info"; shop_id: string }
+  | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean };
 
 // Names are echoed back in the welcome and shown in the UI: no control chars or line breaks.
 export const cleanName = (s: string) =>
   s.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, 80);
 const START = /^\/start(?:@\w+)?(?:\s|$)/i;
+const BARE = /^\/(?:start|shop)(?:@\w+)?\s*$/i;
+const MENU = /^\/?menu(?:@\w+)?\s*$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The shop id in `/start <shop id>`, sent when a customer opens the seller's t.me link; else null. */
@@ -132,25 +148,36 @@ export async function handleTelegramUpdate(
 
   const text = m.text ?? "";
   const name = cleanName(customer.display_name);
+  const t = await shopTexts(db, shopId);
+  const fill = (tpl: string, vars: Record<string, string> = {}) => fillText(tpl, { shop: t.shop, name, ...vars });
+  const welcomeWithMenu = async (who: string) => {
+    const menu = await menuText(db, shopId, fill(t.menu_header, { name: who }));
+    return [fill(t.welcome, { name: who }), menu].filter(Boolean).join("\n\n");
+  };
 
   if (START.test(text)) {
     if (name) {
-      await send(chatId, welcome(name));
+      await send(chatId, await welcomeWithMenu(name));
       return { kind: "welcomed", customer_id: customer.id, name };
     }
-    await send(chatId, ASK_NAME);
+    await send(chatId, fill(t.ask_name));
     return { kind: "asked_name", customer_id: customer.id };
   }
 
   if (!name) {
     if (!text.trim() || m.photo?.length) {
-      await send(chatId, ASK_NAME);
+      await send(chatId, fill(t.ask_name));
       return { kind: "asked_name", customer_id: customer.id };
     }
     const entered = cleanName(text);
     await db.query(`update customers set display_name = $2 where id = $1`, [customer.id, entered]);
-    await send(chatId, welcome(entered));
+    await send(chatId, await welcomeWithMenu(entered));
     return { kind: "named", customer_id: customer.id, name: entered };
+  }
+
+  if (MENU.test(text.trim()) && !m.photo?.length) {
+    await send(chatId, (await menuText(db, shopId, fill(t.menu_header))) || fill(t.menu_header));
+    return { kind: "menu", customer_id: customer.id };
   }
 
   const sent_at = new Date(m.date * 1000).toISOString();
@@ -166,7 +193,57 @@ export async function handleTelegramUpdate(
   }
 
   const result = await run(shopId, msg, db);
-  return { kind: "message", customer_id: customer.id, result };
+  // Automatic acknowledgement of a new order only; the seller's confirmation draft still waits for Approve.
+  let acknowledged = false;
+  const order = result.order_id && result.message_id ? await newOrderSummary(db, result.order_id, result.message_id) : null;
+  if (order) {
+    try {
+      await send(chatId, fill(t.order_received, order));
+      acknowledged = true;
+    } catch (e) {
+      console.error("telegram: order acknowledgement not sent", e);
+    }
+  }
+  return { kind: "message", customer_id: customer.id, result, acknowledged };
+}
+
+const rm = (n: number) => `RM${n.toFixed(2)}`;
+
+/** The header plus one line per item a customer can order now (active, and in stock when stock is tracked). */
+export async function menuText(db: Db, shopId: string, header: string): Promise<string> {
+  const items = (
+    await db.query<{ name: string; price: string; unit: string }>(
+      `select name, price, unit from items
+       where shop_id = $1 and active and (stock_qty is null or stock_qty > 0) order by name`,
+      [shopId],
+    )
+  ).rows;
+  if (!items.length) return "";
+  return [header, ...items.map((i) => `• ${i.name} — ${rm(Number(i.price))} / ${i.unit}`)].join("\n");
+}
+
+/** {items}, {total}, {pickup} of the order this message created; null when it only changed an older order. */
+export async function newOrderSummary(
+  db: Db,
+  orderId: string,
+  messageId: string,
+): Promise<{ items: string; total: string; pickup: string } | null> {
+  const lines = (
+    await db.query<{ name: string; qty: number; unit_price: string; pickup: string | null }>(
+      `select i.name, ol.qty, ol.unit_price,
+              to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'DD/MM/YYYY HH24:MI') as pickup
+       from orders o join order_lines ol on ol.order_id = o.id join items i on i.id = ol.item_id
+       where o.id = $1 and o.source_message_id = $2 order by i.name`,
+      [orderId, messageId],
+    )
+  ).rows;
+  if (!lines.length) return null;
+  const total = lines.reduce((s, l) => s + l.qty * Number(l.unit_price), 0);
+  return {
+    items: lines.map((l) => `• ${l.qty} x ${l.name} — ${rm(l.qty * Number(l.unit_price))}`).join("\n"),
+    total: rm(total),
+    pickup: lines[0].pickup ?? "-",
+  };
 }
 
 /** Webhook entry: resolve the shop (seller link, then env/single-shop fallback), skip a redelivered update_id, then handle the update once. */
@@ -181,18 +258,20 @@ export async function receiveTelegramUpdate(
   const code = startCode(update.message?.text);
   if (chatId && code) {
     // Only an owned shop can be linked; a stale or forged code falls through to the chat's old link.
-    const linked = await db.query(
+    const link = await db.query(
       `insert into telegram_chats (chat_id, shop_id) select $1, id from shops where id = $2 and owner_user_id is not null
        on conflict (chat_id) do update set shop_id = excluded.shop_id, linked_at = now() returning shop_id`,
       [chatId, code],
     );
-    if (linked.rows.length) shopId = code;
+    if (link.rows.length) shopId = code;
   }
+  let linked = Boolean(shopId);
   if (!shopId && chatId) {
     shopId = (
       await db.query<{ shop_id: string }>(`select shop_id from telegram_chats where chat_id = $1`, [chatId])
     ).rows[0]?.shop_id;
   }
+  linked ||= Boolean(shopId);
   shopId ??= envShopId;
   if (!shopId) {
     const shops = (
@@ -204,12 +283,47 @@ export async function receiveTelegramUpdate(
     }
     shopId = shops[0].id;
   }
-  const fresh = await db.query(
-    `insert into telegram_updates (update_id) values ($1) on conflict do nothing returning update_id`,
-    [update.update_id],
-  );
-  if (!fresh.rows.length) return { kind: "ignored", reason: "duplicate update" };
+  if (!(await firstDelivery(db, "", update.update_id))) return { kind: "ignored", reason: "duplicate update" };
+
+  // Live test bug: a chat that already used the shared bot gets a bare /start (no shop code) and silently
+  // stays on its first shop. Say which shop it is on and how to switch.
+  const text = update.message?.text ?? "";
+  const isShop = /^\/shop/i.test(text);
+  if (chatId && BARE.test(text) && (linked || isShop)) {
+    const shop = (await db.query<{ name: string }>(`select name from shops where id = $1`, [shopId])).rows[0];
+    await (deps.send ?? sendTelegram)(chatId, shopInfo(shop?.name ?? "", shopId));
+    if (isShop) return { kind: "shop_info", shop_id: shopId };
+  }
   return handleTelegramUpdate(shopId, update, db, deps);
+}
+
+export const shopInfo = (shop: string, shopId: string) =>
+  `Chat ini disambung ke kedai ${shop} (ID: ${shopId}). Untuk tukar kedai, buka semula pautan daripada penjual, atau taip /start <ID kedai>.\n` +
+  `This chat is linked to ${shop} (ID: ${shopId}). To switch shops, open the seller's link again, or type /start <shop ID>.`;
+
+/** Replay guard: true the first time this bot's update_id is seen. */
+async function firstDelivery(db: Db, bot: string, updateId: number): Promise<boolean> {
+  const fresh = await db.query(
+    `insert into telegram_updates (bot, update_id) values ($1, $2) on conflict do nothing returning update_id`,
+    [bot, updateId],
+  );
+  return fresh.rows.length > 0;
+}
+
+/** Webhook entry for a shop's own bot: every chat belongs to this shop, and replies go through its token. */
+export async function receiveShopBotUpdate(
+  db: Db,
+  shopId: string,
+  token: string,
+  update: TelegramUpdate,
+  deps: TelegramDeps = {},
+): Promise<TelegramOutcome> {
+  if (!(await firstDelivery(db, shopId, update.update_id))) return { kind: "ignored", reason: "duplicate update" };
+  return handleTelegramUpdate(shopId, update, db, {
+    send: (chatId, text) => sendTelegram(chatId, text, token),
+    downloadPhoto: (fileId) => photoDataUrl(fileId, token),
+    ...deps,
+  });
 }
 
 /** Send an already-approved draft reply (direction 'out', status 'draft') through Telegram.
@@ -218,9 +332,10 @@ export async function sendApprovedReply(
   db: Db,
   shopId: string,
   messageId: string,
-  send: (chatId: string, text: string) => Promise<unknown> = sendTelegram,
+  send?: (chatId: string, text: string) => Promise<unknown>,
   approved?: string,
 ): Promise<{ message_id: string; chat_id: string; text: string }> {
+  const deliver = send ?? (await shopSender(db, shopId));
   return db.transaction(async (tx) => {
     const row = (
       await tx.query<{
@@ -244,7 +359,7 @@ export async function sendApprovedReply(
     const text = approved?.trim() || row.text;
     if (!text) throw new Error("draft has no text");
 
-    await send(row.chat_id, text);
+    await deliver(row.chat_id, text);
     await tx.query(`update messages set status = 'sent', text = $2, sent_at = now() where id = $1`, [messageId, text]);
     await logActivity(tx, {
       shopId,
@@ -266,7 +381,7 @@ export async function approveReply(
   shopId: string,
   draftId: string,
   text: string,
-  send: (chatId: string, text: string) => Promise<unknown> = sendTelegram,
+  send?: (chatId: string, text: string) => Promise<unknown>,
 ): Promise<ReplyResult | { ok: false; error: "send_failed" }> {
   const body = text.trim();
   if (!body) return { ok: false, error: "empty" };
