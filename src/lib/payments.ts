@@ -65,7 +65,7 @@ const insertPayment = async (
 /**
  * Match a slip to one of the customer's unpaid orders (rule from docs/spec/02-TRD.md):
  * same reference or image hash seen before -> duplicate; amount equal to an unpaid total within 3 days -> matched;
- * otherwise, if there is an unpaid order, the amount differs -> mismatch; no unpaid order -> unmatched.
+ * otherwise, if there is an unpaid order, the amount differs -> mismatch on the closest-total one; no unpaid order -> unmatched.
  */
 export async function matchPayment(db: Db, a: PaymentArgs): Promise<MatchResult> {
   return db.transaction(async (tx) => {
@@ -106,6 +106,8 @@ export async function matchPayment(db: Db, a: PaymentArgs): Promise<MatchResult>
 
     const exact = candidates.find((c) => Math.abs(c.total - amount) < 0.005);
     if (exact) return done("matched", exact.id, exact.total);
-    return done("mismatch", candidates[0].id, candidates[0].total);
+    // flag the unpaid order closest to the amount (ties -> newest, candidates are newest first), not just the newest (#5)
+    const near = candidates.reduce((b, c) => (Math.abs(c.total - amount) < Math.abs(b.total - amount) ? c : b));
+    return done("mismatch", near.id, near.total);
   });
 }

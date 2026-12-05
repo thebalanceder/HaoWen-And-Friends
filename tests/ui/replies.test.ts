@@ -95,6 +95,12 @@ describe("loadDrafts: prices and dates filled from the DB", () => {
     expect(lines[2]).toMatch(/^Jumlah RM24\.00 · Ambil .*10:00/);
   });
 
+  it("never shows another shop's order, even one made from the replied message (#7)", async () => {
+    await db.query(`update orders set shop_id = $1 where source_message_id = $2`, [AYU, AINA_ORDER_MSG]);
+    const id = await draft(AINA_ORDER_MSG, "Baik Aina, dah catat ye 😊");
+    expect((await shown(id)).text).toBe("Baik Aina, dah catat ye 😊");
+  });
+
   it("a price edited in Settings shows in the waiting draft", async () => {
     const id = await draft(AINA_ORDER_MSG, "Baik Aina 😊");
     await db.query(`update items set price = 13 where id = $1`, [SERI_MUKA]);

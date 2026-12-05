@@ -69,14 +69,14 @@ async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<stri
 }
 
 /** The order a reply is about: the one its message created, or the one its change was made to. */
-async function orderOf(q: Query, m: { id: string; label: string | null; customer_id: string }, draftAt: string) {
+async function orderOf(q: Query, shopId: string, m: { id: string; label: string | null; customer_id: string }, draftAt: string) {
   if (m.label === "order")
-    return (await q.query<{ id: string }>(`select id from orders where source_message_id = $1`, [m.id])).rows[0]?.id ?? null;
+    return (await q.query<{ id: string }>(`select id from orders where source_message_id = $1 and shop_id = $2`, [m.id, shopId])).rows[0]?.id ?? null;
   if (m.label === "change") // shortcut: the customer's latest change logged by the time the draft was written
     return (await q.query<{ id: string }>(`
       select a.entity_id as id from activity_log a join orders o on o.id = a.entity_id
-      where a.entity = 'orders' and a.kind = 'order_changed' and o.customer_id = $1 and a.created_at <= $2
-      order by a.created_at desc, a.id desc limit 1`, [m.customer_id, draftAt])).rows[0]?.id ?? null;
+      where a.entity = 'orders' and a.kind = 'order_changed' and o.customer_id = $1 and a.created_at <= $2 and o.shop_id = $3
+      order by a.created_at desc, a.id desc limit 1`, [m.customer_id, draftAt, shopId])).rows[0]?.id ?? null;
   return null;
 }
 
@@ -115,7 +115,7 @@ export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
   return Promise.all(rows.map(async (r) => {
     let text = repriceMentions(r.text ?? "", items);
     if (r.reply_to) {
-      const orderId = await orderOf(q, { id: r.reply_to, label: r.label, customer_id: r.customer_id }, r.created_at);
+      const orderId = await orderOf(q, shopId, { id: r.reply_to, label: r.label, customer_id: r.customer_id }, r.created_at);
       const extra = orderId ? await orderSummary(q, orderId, lang)
         : r.label === "question" && r.question ? priceLines(r.question, items, text) : null;
       if (extra) text = `${text}\n${extra}`;

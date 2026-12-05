@@ -76,6 +76,16 @@ describe("P14 payment slips", () => {
     expect(await count(`select count(*) as n from payments where result = 'mismatch'`)).toBe(1);
   });
 
+  it("several unpaid orders, none equal -> mismatch flags the closest total, not the newest (#5)", async () => {
+    const newer = (await one<{ id: string }>(`
+      insert into orders (shop_id, customer_id, status, pay_status, created_at) values ($1, $2, 'open', 'unpaid', now() + interval '1 minute')
+      returning id`, [SHOP, BEN]))!.id;
+    await db.query(`insert into order_lines (order_id, item_id, qty, unit_price) values ($1, $2, 5, 12)`, [newer, LAPIS]); // RM60
+    const out = await matchPayment(db, { shopId: SHOP, customerId: BEN, amount: 30, reference: null, paidOn: today, imageHash: null });
+    expect(out).toMatchObject({ result: "mismatch", order_id: BEN_ORDER, expected: 36 });
+    expect(await one(`select pay_status from orders where id = $1`, [newer])).toEqual({ pay_status: "unpaid" });
+  });
+
   it("unreadable slip (no amount) -> unmatched; the words never say fake", async () => {
     const out = await matchPayment(db, { shopId: SHOP, customerId: DINA, amount: null, reference: null, paidOn: today, imageHash: "unreadable" });
     expect(out).toMatchObject({ result: "unmatched", order_id: null });
