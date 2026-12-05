@@ -208,7 +208,8 @@ describe("per-shop Telegram bots", () => {
     expect(reply).toContain("• 1 x Karipap — RM8.00");
     expect(reply).toContain("• 2 x Kuih lapis — RM20.00");
     expect(reply).toContain("RM28.00");
-    expect(reply).toContain("06/12/2026 10:00");
+    // the seed picks up tomorrow 10:00 Malaysia time, so the date moves with the clock
+    expect(reply).toContain(`${new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10).split("-").reverse().join("/")} 10:00`);
     expect(reply).toMatch(/confirm/);
     // The seller's confirmation still waits for Approve: the auto reply is not a draft or a sent message.
     expect(await one(`select count(*)::int as n from messages where text = $1`, [reply])).toEqual({ n: 0 });

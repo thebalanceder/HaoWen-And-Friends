@@ -256,7 +256,7 @@ const dict = {
   "demo.seller": { ms: "Penjual", en: "Seller" },
   "demo.phone_label": { ms: "Telefon pelanggan simulasi", en: "Simulated customer phone" },
   "demo.phone_sub": { ms: "Telefon simulasi · tidak dikira", en: "Simulated phone · not counted" },
-  "demo.tg_sub": { ms: "Bot Telegram sebenar · dikira", en: "Real Telegram bot · counted" },
+  "demo.tg_sub": { ms: "Bot Telegram simulasi · demo sahaja", en: "Simulated Telegram bot · demo only" },
   "demo.phone_empty": { ms: "Pilih mesej di bawah untuk tempah sebagai pelanggan.", en: "Pick a message below to order as a customer." },
   "demo.today": { ms: "Hari ini", en: "Today" },
   "demo.simulated": { ms: "simulasi", en: "simulated" },

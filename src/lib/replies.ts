@@ -1,5 +1,6 @@
 // P08 Draft replies. The AI writes the words; every price and date the customer sees is filled from the DB
 // at the moment the draft is shown, so a price edited in Settings shows in drafts already waiting.
+// An order's own lines keep the price it was placed at (order_lines.unit_price, #206).
 // Nothing here sends anything: approve only records that the seller sent it (copy + wa.me happen on her phone).
 // Telegram customers are the exception: approveReply in channels/telegram.ts sends through the bot.
 import type { Query } from "./orders";
@@ -55,7 +56,7 @@ function pickupText(iso: string, lang: Lang): string {
 /** "2 × Seri muka (kotak) = RM24.00" per line, then "Jumlah RM24.00 · Ambil Sab, 5 Dis, 10:00 PG". */
 async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<string | null> {
   const lines = (await q.query<{ name: string; unit: string; price: string; qty: number; pickup_at: string | null }>(`
-    select i.name, i.unit, i.price, l.qty, o.pickup_at::text as pickup_at
+    select i.name, i.unit, l.unit_price as price, l.qty, o.pickup_at::text as pickup_at
     from orders o join order_lines l on l.order_id = o.id join items i on i.id = l.item_id
     where o.id = $1 and o.status = 'open' order by i.name`, [orderId])).rows; // #192: an over-capacity draft says "full", no total
   if (!lines.length) return null;

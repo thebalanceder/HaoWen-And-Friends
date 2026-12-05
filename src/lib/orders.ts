@@ -23,6 +23,7 @@ export type Outcome = {
   draft?: string; // replaces the AI draft (fixed "sorry, full" template when over capacity)
 };
 
+const REPLACES = /\b(tukar\w*|ganti\w*|change|switch|replace)\b/i; // "tukar jadi", "ganti dengan", "change to"
 const LIVE = `status in ('open', 'over_capacity')`; // orders that still hold stock and can be changed
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const wordsOf = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -142,9 +143,10 @@ export async function complaint(q: Query, shopId: string, customerId: string, me
 export const DRAFT_FALLBACK =
   "Terima kasih! Kami semak dulu dan balas sekejap lagi ya. / Thanks! We'll check and get back to you shortly.";
 
-/** What a draft may quote: each active menu item's own price (`items`, by name or alias), amounts it may quote on their own
- *  (`prices`: this customer's order totals), and the 8 `weekDays` dates. */
-export type Grounding = { prices: number[]; items?: { names: string[]; price: number }[]; dates?: string[] };
+/** What a draft may quote: each active menu item's own price (`items`, by name or alias; `ordered`: other unit prices this
+ *  customer's orders hold for it, #206), amounts it may quote on their own (`prices`: this customer's order totals), and
+ *  the 8 `weekDays` dates. */
+export type Grounding = { prices: number[]; items?: { names: string[]; price: number; ordered?: number[] }[]; dates?: string[] };
 
 const sen = (n: number) => Math.round(n * 100);
 
@@ -166,7 +168,10 @@ const MONTHS = new Map<string, number>(
  *  day first); "Disember 5" or "5hb" aren't checked, add them if drafts start writing dates that way. */
 export function checkDraft(draft: string, allowed: Grounding): { draft: string; reason: "ungrounded_draft" | null } {
   const totals = new Set(allowed.prices.map(sen));
-  const names = (allowed.items ?? []).flatMap((it) => it.names.map((n) => ({ n: n.toLowerCase(), price: sen(it.price) })));
+  const names = (allowed.items ?? []).flatMap((it) => {
+    const prices = new Set([it.price, ...(it.ordered ?? [])].map(sen));
+    return it.names.map((n) => ({ n: n.toLowerCase(), prices }));
+  });
   const amounts = [
     ...[...draft.matchAll(/\bRM\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?/gi)].map((m) => ({ i: m.index, v: m[1].replace(/,/g, "") + (m[2] ?? "") })),
     ...[...draft.matchAll(/\b(\d+(?:\.\d{1,2})?)\s*ringgit\b/gi)].map((m) => ({ i: m.index, v: m[1] })),
@@ -181,7 +186,7 @@ export function checkDraft(draft: string, allowed: Grounding): { draft: string; 
       /(?:^|[.,!?:;\n]|(?<![\p{L}\d])(?:harga|price|ada|kak|akak|sis|bro|abang|ya|ye|yer|ok|okay|for|nak|mahu|mau|ambil|order|beli|boleh|dah|the|a|satu)\s|(?<![\p{L}\d.,])\d+\s+(?:(?:helai|kotak|pek|biji|pcs|keping|bekas|balang|botol|unit|set|pasang)\s+)?)\s*$/u.test(name.slice(0, name.length - x.n.length)));
     const len = Math.max(0, ...ends.map((x) => x.n.length));
     const tied = ends.filter((x) => x.n.length === len);
-    return tied.length > 0 && tied.every((x) => x.price === v); // two items sharing an alias: only a price both have
+    return tied.length > 0 && tied.every((x) => x.prices.has(v)); // two items sharing an alias: only a price both have
   });
   const days = (allowed.dates ?? []).map((d) => d.slice(0, 10)); // weekDays entries start with YYYY-MM-DD
   const dayMonth = new Set(days.map((d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`));
@@ -419,7 +424,9 @@ export async function applyAi(
   const holds = await held(q, t.id);
   const ask = (reason: string) => review(reason, { candidate_order_ids: [t.id] });
 
-  if (ai.label === "cancel") {
+  // "cancel order lapis tadi": a named item drops only that item (#208); the whole order goes when nothing else is in it
+  const namedIds = lines.length ? lines.map((l) => l.item.id) : hintItem ? [hintItem.id] : [];
+  if (ai.label === "cancel" && (!namedIds.length || target.lines.every((l) => namedIds.includes(l.item_id)))) {
     await q.query(`update orders set status = 'cancelled' where id = $1`, [t.id]);
     await moveStock(q, t.id, holds); // releases its reserved stock
     await recheckDay(q, t.id);
@@ -427,10 +434,13 @@ export async function applyAi(
     return done(t.id);
   }
 
-  const op = ai.change?.op;
+  const op = ai.label === "cancel" ? "remove_item" : ai.change?.op;
   if (op === "set_qty" || op === "add_item") {
     if (!lines.length) return ask("no_items");
-    const want = new Map(target.lines.map((l) => [l.item_id, l.qty]));
+    // "tukar jadi 4 kotak lapis" to a new item replaces the order's one item (#208); with several items it is unclear which
+    const replace = REPLACES.test(text ?? "") && lines.some((l) => !target.lines.some((t) => t.item_id === l.item.id));
+    if (replace && target.lines.length > 1) return ask("unclear_change");
+    const want = new Map(replace ? [] : target.lines.map((l) => [l.item_id, l.qty]));
     for (const l of lines) want.set(l.item.id, (op === "add_item" ? (want.get(l.item.id) ?? 0) : 0) + l.qty);
     const short = shortOfStock(items, new Map(lines.map((l) => [l.item.id, want.get(l.item.id)!])), holds);
     if (short.length) return sorry("not_enough_stock", short, { candidate_order_ids: [t.id] });
@@ -438,9 +448,11 @@ export async function applyAi(
       await q.query(`
         insert into order_lines (order_id, item_id, qty, unit_price) select $1, id, $3, price from items where id = $2
         on conflict (order_id, item_id) do update set qty = excluded.qty`, [t.id, l.item.id, want.get(l.item.id)]);
+    if (replace) await q.query(`delete from order_lines where order_id = $1 and item_id <> all($2::uuid[])`, [t.id, [...want.keys()]]);
   } else if (op === "remove_item") {
-    const drop = new Set(lines.length ? lines.map((l) => l.item.id) : hintItem ? [hintItem.id] : []);
+    const drop = new Set(namedIds);
     if (!drop.size) return ask("no_items");
+    if ([...drop].some((id) => !target.lines.some((l) => l.item_id === id))) return ask("unclear_change"); // not in this order
     if (target.lines.every((l) => drop.has(l.item_id))) return ask("would_empty_order");
     await q.query(`delete from order_lines where order_id = $1 and item_id = any($2::uuid[])`, [t.id, [...drop]]);
   } else if (op === "set_pickup") {
