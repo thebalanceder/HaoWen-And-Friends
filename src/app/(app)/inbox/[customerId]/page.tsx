@@ -16,6 +16,7 @@ import { loadInbox, loadInboxView } from "../inbox";
 import { MessageItem } from "../MessageItem";
 import { OrderSummary } from "../OrderSummary";
 import { RetryButton } from "../RetryButton";
+import { SlipUpload } from "../SlipUpload";
 import { currentShopId } from "../shop";
 
 export const metadata: Metadata = { title: "Inbox · KedaiAgent" };
@@ -28,6 +29,7 @@ async function load(customerId: string) {
     const [[thread], view, drafts] = await Promise.all([loadInbox(db, shopId, customerId), loadInboxView(db, shopId), loadDrafts(db, shopId)]);
     if (!thread) return "missing" as const;
     return {
+      shopId,
       thread,
       orders: view.rows.find((r) => r.id === customerId)?.orders ?? [],
       drafts: drafts.filter((d) => d.customerId === customerId),
@@ -66,7 +68,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ custome
       </div>
     );
   }
-  const { thread, orders, drafts } = data;
+  const { shopId, thread, orders, drafts } = data;
 
   return (
     <div className="mx-auto grid max-w-180 gap-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -88,6 +90,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ custome
         ) : (
           <p className="text-muted">{s("inbox.no_orders")}</p>
         )}
+        <Card><SlipUpload lang={lang} shopId={shopId} customerId={customerId} /></Card>
       </section>
 
       {drafts.length > 0 ? (
