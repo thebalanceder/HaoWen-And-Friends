@@ -23,7 +23,8 @@ const SUPABASE_STUB = `
 let db: PGlite;
 const one = async <T = any>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0];
 const row = (id: string) => one<{ status: string; stage: string; track_token: string }>(`select status, stage, track_token from orders where id = $1`, [id]);
-const deps = (ready = true) => ({ telegram: vi.fn(async () => ({})), email: vi.fn(async () => ({})), emailReady: () => ready }) satisfies NoticeDeps;
+const tg = vi.fn(async (_chat: string, _text: string) => ({}));
+const deps = (ready = true) => ({ telegram: vi.fn(async () => tg), email: vi.fn(async () => ({})), emailReady: () => ready }) satisfies NoticeDeps;
 
 beforeEach(async () => {
   db = new PGlite();
@@ -31,7 +32,7 @@ beforeEach(async () => {
   await db.exec(readFileSync("supabase/schema.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
 }, 60_000);
-afterEach(async () => { await db?.close(); });
+afterEach(async () => { tg.mockClear(); await db?.close(); });
 
 describe("status steps", () => {
   it("Received → Preparing → Ready → Collected, nothing after Collected or Cancelled", () => {
@@ -83,7 +84,8 @@ describe("notices", () => {
     await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
     const d = deps();
     expect(await sendNotice(db, KUIH, AINA_ORDER, " Ready! ", d)).toEqual({ ok: true, via: "telegram" });
-    expect(d.telegram).toHaveBeenCalledWith("777", "Ready!");
+    expect(d.telegram).toHaveBeenCalledWith(db, KUIH);
+    expect(tg).toHaveBeenCalledWith("777", "Ready!");
     expect(d.email).not.toHaveBeenCalled();
   });
 
@@ -103,12 +105,30 @@ describe("notices", () => {
     expect(await sendNotice(db, KUIH, OTHER_ORDER, "Ready", d)).toEqual({ ok: false, error: "refused" });
     await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
     expect(await sendNotice(db, KUIH, AINA_ORDER, "  ", d)).toEqual({ ok: false, error: "refused" });
-    expect(d.telegram).not.toHaveBeenCalled();
+    expect(tg).not.toHaveBeenCalled();
+  });
+
+  it("Telegram goes through the shop's own bot when connected, else the shared bot", async () => {
+    await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "SHARED");
+    const f = vi.fn(async (_url: string, _init?: unknown) => new Response("{}"));
+    vi.stubGlobal("fetch", f);
+    try {
+      await sendNotice(db, KUIH, AINA_ORDER, "Ready");
+      await db.query(`insert into shop_bots (shop_id, bot_token, bot_username, bot_name, webhook_secret) values ($1, 'OWN', 'kuih_bot', 'Kuih', 's')`, [KUIH]);
+      await sendNotice(db, KUIH, AINA_ORDER, "Ready");
+      expect(f.mock.calls.map(([url]) => String(url))).toEqual([
+        "https://api.telegram.org/botSHARED/sendMessage", "https://api.telegram.org/botOWN/sendMessage",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("a send failure is reported, not thrown", async () => {
     await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
-    const d = { ...deps(), telegram: vi.fn(async () => { throw new Error("403"); }) };
+    const d = { ...deps(), telegram: vi.fn(async () => async () => { throw new Error("403"); }) };
     expect(await sendNotice(db, KUIH, AINA_ORDER, "Ready", d)).toEqual({ ok: false, error: "failed" });
   });
 });

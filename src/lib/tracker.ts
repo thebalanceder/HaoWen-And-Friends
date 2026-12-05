@@ -2,7 +2,7 @@
 // (open / over_capacity: holds stock, capacity) and move through orders.stage; Collected and Cancelled ARE
 // orders.status done / cancelled, so the stock and undo rules of orderActions.ts stay the one source.
 import { sendEmail } from "./channels/email";
-import { sendTelegram } from "./channels/telegram";
+import { shopSender } from "./channels/telegram";
 import { markDone } from "./orderActions";
 import type { Db, Query } from "./orders";
 import { nextTrack, trackOf, type Stage, type Track } from "./track";
@@ -34,16 +34,17 @@ export async function advanceOrder(db: Db, shopId: string, orderId: string): Pro
 
 export type NoticeResult = { ok: true; via: "telegram" | "email" } | { ok: false; error: "email_off" | "refused" | "failed" };
 export type NoticeDeps = {
-  telegram: (chatId: string, text: string) => Promise<unknown>;
+  /** The shop's Telegram sender: its own bot when connected, else the shared bot. */
+  telegram: (db: Db, shopId: string) => Promise<(chatId: string, text: string) => Promise<unknown>>;
   email: (to: string, subject: string, text: string) => Promise<unknown>;
   emailReady: () => boolean;
 };
 export const emailReady = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
-const realDeps: NoticeDeps = { telegram: sendTelegram, email: sendEmail, emailReady };
+const realDeps: NoticeDeps = { telegram: shopSender, email: sendEmail, emailReady };
 
 /** Send the seller-approved notice through the bot (Telegram) or by email (form orders). Called only from the seller's tap.
  *  WhatsApp and channel-less customers are refused: the seller sends those from their phone. */
-export async function sendNotice(q: Query, shopId: string, orderId: string, text: string, deps: NoticeDeps = realDeps): Promise<NoticeResult> {
+export async function sendNotice(q: Db, shopId: string, orderId: string, text: string, deps: NoticeDeps = realDeps): Promise<NoticeResult> {
   const body = text.trim();
   if (!UUID.test(orderId) || !body || body.length > 2000) return { ok: false, error: "refused" };
   const c = (await q.query<{ channel: string; channel_ref: string | null; email: string | null; shop: string }>(`
@@ -54,7 +55,7 @@ export async function sendNotice(q: Query, shopId: string, orderId: string, text
   const via = noticeChannel(c);
   try {
     if (via === "telegram" && c.channel_ref) {
-      await deps.telegram(c.channel_ref, body);
+      await (await deps.telegram(q, shopId))(c.channel_ref, body);
       return { ok: true, via };
     }
     if (via === "email" && c.email) {
