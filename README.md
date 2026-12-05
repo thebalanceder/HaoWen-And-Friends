@@ -257,12 +257,20 @@ To turn on the Telegram bot, set the three Telegram variables and redeploy, then
 
 ```bash
 pnpm typecheck    # TypeScript
-pnpm test         # 462 tests on an in-memory Postgres
+pnpm test         # 466 tests on an in-memory Postgres
 pnpm eval         # ILMU accuracy on the Manglish drill set
 pnpm smoke        # end-to-end smoke against a running app
+pnpm e2e          # browser check on the live site (E2E_URL to point elsewhere)
 ```
 
 The tests cover the message pipeline, order changes, the plan and profit maths, payment matching, undo, every input channel (paste, screenshot, export, CSV, Telegram) and the demo. The **eval** runs real ILMU calls against [Manglish drill scenarios](docs/spec/drill-scenarios.md) such as "sm 2 esok pg", "tukar jadi 3" and "cancel yang semalam".
+
+| Check | Result |
+|---|---|
+| Eval (`ilmu-mini-v3.3`, 29 scored drills) | **29/29 (100%)** on the last two full runs, 3 Dec 2026; 93.1–100% across the six runs that day. Log: [B1 build log](docs/build-log/B1.md) |
+| e2e on the live site | **Pass**, desktop and mobile (Pixel 7), 5 Dec 2026: Try demo → paste sample chats → Tonight sales and "to make" go up → customer message → approve the draft. Spec: [`e2e/demo.spec.ts`](e2e/demo.spec.ts) |
+
+The e2e makes real ILMU calls, so each run costs a little credit. CSV import is left out until the live database has the `form` channel migration.
 
 ## Roadmap
 
