@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiInvalid, AiPaused, callJson, RM_PER_1K_TOKENS, type AiCall } from "@/lib/ilmu";
 import { aiStats } from "@/lib/aiCalls";
-import { processMessage, reportsProblem, retryMessage } from "@/lib/process";
+import { processMessage, reportsProblem, retryMessage, tidyPickup } from "@/lib/process";
 import { undo } from "@/lib/undo";
 import { COMPLAINT_REPLY, DRAFT_FALLBACK, setShopStatus, SHOP_CLOSED_REPLY, SHOP_FULL_REPLY, similarReplies } from "@/lib/orders";
 import { ProcessResult } from "@/lib/schemas";
@@ -386,6 +386,17 @@ describe("processMessage", () => {
     expect(res.ai?.draft).toBe(COMPLAINT_REPLY);
     const m = await one<any>(`select ai_json from messages where id = $1`, [res.message_id]);
     expect(m.ai_json.ai.draft).not.toBe(modelDraft);
+  });
+
+  it("tidyPickup: a day-part word gives a round hour, no clock time drops the copied minutes (#190)", () => {
+    const at = "2026-12-06T07:23:00+08:00";
+    expect(tidyPickup(at, "Karipap 5 bungkus untuk esok pagi")).toBe("2026-12-06T07:00:00+08:00");
+    expect(tidyPickup("2026-12-06T16:23:00+08:00", "esok petang")).toBe("2026-12-06T16:00:00+08:00");
+    expect(tidyPickup("2026-12-06T20:23:00+08:00", "ambil malam")).toBe("2026-12-06T20:00:00+08:00");
+    expect(tidyPickup("2026-12-06T01:23:00Z", "esok pagi pukul 9")).toBe("2026-12-06T09:00:00+08:00"); // UTC in, MY hour kept
+    expect(tidyPickup("2026-12-06T09:30:00+08:00", "esok pagi 9:30")).toBe("2026-12-06T09:30:00+08:00");
+    expect(tidyPickup("2026-12-06T14:23:00+08:00", "esok")).toBe("2026-12-06T14:00:00+08:00");
+    expect(tidyPickup(null, "esok pagi")).toBeNull();
   });
 
   it("reportsProblem: past + short/missing/spoiled, not a reduce request or plain change", () => {

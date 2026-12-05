@@ -28,6 +28,20 @@ export const reportsProblem = (text: string | null | undefined) =>
     /\b(semalam|smlm|kelmarin|yesterday|tadi)\b/i.test(c) &&
     /\b(kurang|tak cukup|tk cukup|x cukup|missing|short|rosak|basi)\b/i.test(c));
 
+const DAY_PARTS: [RegExp, string][] = [
+  [/\b(pagi|morning)\b/i, "07"], [/\b(tengah ?hari|tgh ?hari|noon|lunch)\b/i, "12"],
+  [/\b(petang|ptg|evening|afternoon)\b/i, "16"], [/\b(malam|night|tonight)\b/i, "20"]];
+const CLOCK = /\b(pukul|pkl|jam)\s*\d|\b\d{1,2}(?:[:.]\d{2})?\s*(am|pm|pg|ptg)\b|\b\d{1,2}:\d{2}\b/i;
+
+/** The model copies the minutes of "now" into a pickup ("esok pagi" at 3:23 PM -> 7:23, #190). With no clock time in the
+ *  message the minutes are :00, and a day-part word sets the hour (pagi 7, tengahari 12, petang 4, malam 8). */
+export function tidyPickup(iso: string | null, text: string | null | undefined): string | null {
+  if (!iso || !text || /\b\d{1,2}[:.]\d{2}\b/.test(text)) return iso;
+  const my = new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString(); // Malaysia wall time, UTC+8 no DST
+  const part = CLOCK.test(text) ? undefined : DAY_PARTS.find(([re]) => re.test(text))?.[1];
+  return `${my.slice(0, 10)}T${part ?? my.slice(11, 13)}:00:00+08:00`;
+}
+
 /** What a draft may quote (P28): each active menu item's price (by name or alias), this customer's non-cancelled order
  *  totals, the 8 prompt dates. */
 export async function draftGrounding(q: Query, shopId: string, customerId: string, now: Date): Promise<Grounding> {
@@ -111,6 +125,8 @@ async function readMessage(db: Db, shopId: string, customerId: string, messageId
     return { message_id: messageId, status, ai: null, order_id: null, review_reason: reason, candidate_order_ids: [] };
   }
 
+  ai = { ...ai, pickup: tidyPickup(ai.pickup, m.text),
+    change: ai.change && { ...ai.change, target: { ...ai.change.target, pickup: tidyPickup(ai.change.target.pickup, m.text) } } };
   // the model reads "kurang 1 kotak" as add 1; a reported problem must never edit or create an order
   if ((ai.label === "change" || ai.label === "order") && reportsProblem(m.text)) ai = { ...ai, label: "complaint", lines: [], change: null, draft: COMPLAINT_REPLY }; // model draft confirms the wrong edit (#89)
 

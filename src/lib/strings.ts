@@ -239,6 +239,7 @@ const dict = {
   "demo.seller": { ms: "Penjual", en: "Seller" },
   "demo.phone_label": { ms: "Telefon pelanggan simulasi", en: "Simulated customer phone" },
   "demo.phone_sub": { ms: "Telefon simulasi · tidak dikira", en: "Simulated phone · not counted" },
+  "demo.tg_sub": { ms: "Bot Telegram sebenar · dikira", en: "Real Telegram bot · counted" },
   "demo.phone_empty": { ms: "Pilih mesej di bawah untuk tempah sebagai pelanggan.", en: "Pick a message below to order as a customer." },
   "demo.today": { ms: "Hari ini", en: "Today" },
   "demo.simulated": { ms: "simulasi", en: "simulated" },
@@ -281,6 +282,7 @@ const dict = {
   "demo.mode_whatsapp": { ms: "WhatsApp", en: "WhatsApp" },
   "demo.mode_telegram": { ms: "Telegram", en: "Telegram" },
   "demo.mode_csv": { ms: "CSV (Google Form)", en: "CSV (Google Form)" },
+  "demo.mode_csv_short": { ms: "CSV", en: "CSV" },
   "demo.how_whatsapp": {
     ms: "Pelanggan chat di WhatsApp. Penjual tampal chat (atau eksport) dan AI baca setiap mesej.",
     en: "Customers chat on WhatsApp. The seller pastes the chat (or an export) and the AI reads each message.",

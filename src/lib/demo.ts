@@ -135,3 +135,11 @@ export function withDraftText<M extends { id: string; text: string | null }>(row
   const text = new Map(drafts.map((d) => [d.id, d.text]));
   return rows.map((m) => (text.has(m.id) ? { ...m, text: text.get(m.id)! } : m));
 }
+
+type StepMsg = { id: string; direction: string; channel: string; label?: string | null };
+/** Chat → Order → Approve ticks from what the visitor did in this shop (phone and CSV rows), never the seeded inbox and
+ *  plan, so they start clear after a reset or reload (#190). Approve is local only, so it comes from the page. */
+export function demoSteps(phone: StepMsg[], inbox: StepMsg[], approved: Set<string>): [boolean, boolean, boolean] {
+  const mine = [...phone.filter((m) => m.direction === "in"), ...inbox.filter((m) => m.channel === "form")];
+  return [mine.length > 0, mine.some((m) => m.label === "order" || m.label === "change"), phone.some((m) => approved.has(m.id))];
+}

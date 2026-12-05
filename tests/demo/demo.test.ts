@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectAiBanner, formatApiError, isStaleCopy, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY, withDraftText } from "@/lib/demo";
+import { demoSteps, detectAiBanner, formatApiError, isStaleCopy, SAMPLE_CHATS, sampleMessages, simulatorMessage, tomorrowMY, withDraftText } from "@/lib/demo";
 import { NormalizedMessage } from "@/lib/schemas";
 
 const now = new Date("2026-12-02T15:30:00Z"); // 23:30 in Malaysia
@@ -99,5 +99,15 @@ describe("withDraftText: demo drafts show the app's draft text", () => {
     const filled = "Baik kak, dah catat ye\n3 × Kuih lapis (kotak) = RM30.00\nJumlah RM30.00 · Ambil Sab, 6 Dis, 4:00 PTG";
     expect(withDraftText(rows, [{ id: "d1", text: filled }])).toEqual([rows[0], { ...rows[1], text: filled }]);
     expect(withDraftText(rows, [])).toEqual(rows);
+  });
+
+  it("demoSteps: seeded inbox rows tick nothing; the visitor's chat, order and approve do (#190)", () => {
+    const seed = [{ id: "s1", direction: "in", channel: "paste", label: "order" }];
+    expect(demoSteps([], seed, new Set())).toEqual([false, false, false]);
+    const phone = [{ id: "m1", direction: "in", channel: "simulator", label: "question" }];
+    expect(demoSteps(phone, seed, new Set())).toEqual([true, false, false]);
+    const ordered = [{ ...phone[0], label: "order" }, { id: "d1", direction: "out", channel: "simulator" }];
+    expect(demoSteps(ordered, seed, new Set(["d1"]))).toEqual([true, true, true]);
+    expect(demoSteps([], [{ id: "f1", direction: "in", channel: "form", label: "order" }], new Set())).toEqual([true, true, false]);
   });
 });

@@ -10,7 +10,7 @@ import { LangToggle } from "@/components/LangToggle";
 import { Skeleton } from "@/components/Skeleton";
 import { StatCard } from "@/components/StatCard";
 import { StatusChip } from "@/components/StatusChip";
-import { detectAiBanner, formatApiError, SAMPLE_FORM_CSV, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
+import { demoSteps, detectAiBanner, formatApiError, SAMPLE_FORM_CSV, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
 import { parseCsv } from "@/lib/formCsv";
 import type { Label, PlanResult } from "@/lib/schemas";
 import { t, type Lang, type StringKey } from "@/lib/strings";
@@ -225,10 +225,11 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const profit = useCountUp(plan?.profit ?? 0);
   const fresh = useFresh([...inbox.map((m) => m.id), ...drafts.map((d) => d.draft.id)]);
 
+  const done = demoSteps(phone, inbox, approved);
   const steps = [
-    { title: s("demo.step_chat"), hint: s("demo.step_chat_hint"), done: phone.some((m) => m.direction === "in") || inbox.length > 0 },
-    { title: s("demo.step_order"), hint: s("demo.step_order_hint"), done: (plan?.make.length ?? 0) > 0 },
-    { title: s("demo.step_approve"), hint: s("demo.step_approve_hint"), done: approved.size > 0 },
+    { title: s("demo.step_chat"), hint: s("demo.step_chat_hint"), done: done[0] },
+    { title: s("demo.step_order"), hint: s("demo.step_order_hint"), done: done[1] },
+    { title: s("demo.step_approve"), hint: s("demo.step_approve_hint"), done: done[2] },
   ];
   const current = steps.findIndex((x) => !x.done);
   const locale = lang === "ms" ? "ms-MY" : "en-MY";
@@ -322,7 +323,8 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                 <button key={x.mode} type="button" aria-pressed={mode === x.mode} onClick={() => setMode(x.mode)}
                   className={`inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors duration-[120ms] ${mode === x.mode ? "bg-text text-canvas" : "text-muted hover:text-text"}`}>
                   <Icon name={x.icon} className="hidden size-4 shrink-0 sm:block" />
-                  <span className="truncate">{s(`demo.mode_${x.mode}` as StringKey)}</span>
+                  {x.mode === "csv" && <span className="sm:hidden">{s("demo.mode_csv_short")}</span>}
+                  <span className={`truncate ${x.mode === "csv" ? "hidden sm:inline" : ""}`}>{s(`demo.mode_${x.mode}` as StringKey)}</span>
                 </button>
               ))}
             </div>
@@ -340,7 +342,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
               <p className="truncate font-semibold">
                 {mode === "csv" ? s("demo.csv_title") : state?.shop.name ?? "…"}{mode === "telegram" && ` · ${s("demo.tg_bot")}`}
               </p>
-              <p className="truncate text-sm opacity-85">{mode === "csv" ? state?.shop.name ?? "…" : s("demo.phone_sub")}</p>
+              <p className="truncate text-sm opacity-85">{mode === "csv" ? state?.shop.name ?? "…" : s(mode === "telegram" ? "demo.tg_sub" : "demo.phone_sub")}</p>
             </div>
           </header>
 
