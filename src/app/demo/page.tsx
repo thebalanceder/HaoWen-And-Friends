@@ -3,8 +3,11 @@ import { cookies } from "next/headers";
 import { LANG_COOKIE, toLang } from "@/components/lang";
 import { Demo } from "./Demo";
 import { DropShopQuery } from "./DropShopQuery";
+import { t } from "@/lib/strings";
 
-export const metadata = { title: "Cuba demo · KedaiAgent" };
+export async function generateMetadata() {
+  return { title: `${t(toLang((await cookies()).get(LANG_COOKIE)?.value), "demo.page_title")} · KedaiAgent` };
+}
 
 export default async function DemoPage({ searchParams }: { searchParams: Promise<{ shop?: string }> }) {
   const { shop } = await searchParams;
