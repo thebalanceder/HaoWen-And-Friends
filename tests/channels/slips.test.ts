@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callJson } from "@/lib/ilmu";
-import { matchPayment, readSlip, SlipRead } from "@/lib/payments";
+import { handleTelegramUpdate, TelegramUpdate } from "@/lib/channels/telegram";
+import { draftSlipReply, matchPayment, readSlip, slipReply, SlipRead } from "@/lib/payments";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
 
@@ -114,5 +115,54 @@ describe("P14 payment slips", () => {
     expect(read.amount).toBe(28);
     expect(SlipRead.parse(fx("right.json"))).toMatchObject({ reference: "MBB20261201A", clear: true });
     expect(vi.mocked(callJson).mock.calls[0][2]).toEqual([IMAGE]);
+  });
+  it("slip reply wording: four results, customer's language, never genuine/fake; the link only when matched", () => {
+    const m = { amount: 28, expected: 28 };
+    expect(slipReply({ ...m, result: "matched" }, "ms", "https://x/track/t")).toBe("Bayaran RM28.00 diterima, terima kasih!\nJejak: https://x/track/t");
+    expect(slipReply({ ...m, result: "matched" }, "en", null)).toBe("Payment RM28.00 received, thank you!");
+    expect(slipReply({ amount: 20, expected: 28, result: "mismatch" }, "en", null)).toMatch(/RM20\.00 but the order total is RM28\.00/);
+    expect(slipReply({ ...m, result: "duplicate" }, "ms", null)).toMatch(/sudah pernah dihantar/);
+    expect(slipReply({ ...m, result: "unmatched" }, "en", null)).toMatch(/slip for RM28\.00/);
+    for (const r of ["matched", "mismatch", "duplicate", "unmatched"] as const)
+      for (const l of ["ms", "en"] as const) expect(slipReply({ ...m, result: r }, l, null)).not.toMatch(/fake|palsu|genuine|tulen/i);
+  });
+
+  it("a slip photo to the bot is matched and its result waits as a draft reply (never sent on its own)", async () => {
+    await db.query(`update customers set channel = 'telegram', channel_ref = '555', display_name = 'Dina' where id = $1`, [DINA]);
+    await db.query(`update messages set channel = 'telegram' where customer_id = $1`, [DINA]);
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const process = vi.fn(async () => {
+      const m = await one<{ id: string }>(`insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, label)
+        values ($1, $2, 'in', 'telegram', null, now(), 'processed', 'payment') returning id`, [SHOP, DINA]);
+      await db.query(`insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
+        values ($1, $2, 'out', 'telegram', 'Terima kasih, nanti saya semak', now(), 'draft', $3)`, [SHOP, DINA, m!.id]);
+      return { message_id: m!.id, status: "processed" as const, order_id: null, review_reason: null, candidate_order_ids: [],
+        ai: { label: "payment" } as never };
+    });
+    const update = TelegramUpdate.parse({ update_id: 9, message: { message_id: 9, chat: { id: 555 }, date: 1764720000,
+      photo: [{ file_id: "slip", width: 800, height: 800 }] } });
+    const out = await handleTelegramUpdate(SHOP, update, db, {
+      send, process, downloadPhoto: async () => IMAGE,
+      readSlip: async () => ({ amount: 28, reference: "TG-1", paid_on: today, clear: true }),
+    });
+    expect(out).toMatchObject({ kind: "message", slip: "matched" });
+    expect(send).not.toHaveBeenCalled(); // the result goes out only on the seller's Approve
+    expect(await one(`select pay_status from orders where id = $1`, [DINA_ORDER])).toEqual({ pay_status: "paid" });
+    const drafts = (await db.query<{ text: string }>(`select text from messages where customer_id = $1 and direction = 'out' and status = 'draft'
+      and reply_to = $2`, [DINA, (out as { result: { message_id: string } }).result.message_id])).rows;
+    const token = (await one<{ t: string }>(`select track_token::text as t from orders where id = $1`, [DINA_ORDER]))!.t;
+    expect(drafts).toHaveLength(1); // the AI's draft for the slip now carries the result
+    expect(drafts[0].text).toMatch(/^(Bayaran|Payment) RM28\.00/);
+    expect(drafts[0].text).toContain(`/track/${token}`);
+  });
+
+  it("an in-app upload result (no slip message) gets its own draft reply", async () => {
+    const m = await matchPayment(db, { shopId: SHOP, customerId: BEN, amount: 99, reference: "X-1", paidOn: today, imageHash: "x" });
+    const before = await count(`select count(*) as n from messages where customer_id = $1 and status = 'draft'`, [BEN]);
+    const text = await draftSlipReply(db, SHOP, BEN, m, null);
+    expect(m.result).toBe("mismatch");
+    expect(await count(`select count(*) as n from messages where customer_id = $1 and status = 'draft'`, [BEN])).toBe(before + 1);
+    expect(await one(`select text, status, direction from messages where customer_id = $1 and text = $2`, [BEN, text]))
+      .toEqual({ text, status: "draft", direction: "out" });
   });
 });

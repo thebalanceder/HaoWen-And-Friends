@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { formatApiError } from "@/lib/demo";
 import { AiInvalid, AiPaused } from "@/lib/ilmu";
-import { matchPayment, readSlip, slipHash } from "@/lib/payments";
+import { draftSlipReply, matchPayment, readSlip, slipHash } from "@/lib/payments";
 import { serverDb } from "@/lib/serverDb";
 import { fail, ownShop } from "../demo/own";
 
@@ -65,5 +65,8 @@ export async function POST(req: Request) {
     shopId, customerId, messageId: body.messageId ?? null,
     amount, reference, paidOn, imageHash: slipHash(body.image),
   });
-  return NextResponse.json(match);
+  // a Telegram customer gets the result as a draft reply; Approve sends it through the bot
+  const tg = (await db.query(`select 1 from customers where id = $1 and shop_id = $2 and channel = 'telegram'`, [customerId, shopId])).rows.length;
+  const drafted = tg ? await draftSlipReply(db, shopId, customerId, match, body.messageId ?? null) : null;
+  return NextResponse.json({ ...match, drafted });
 }
