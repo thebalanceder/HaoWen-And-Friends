@@ -2,7 +2,8 @@
 // Telegram in Shop settings: connect the shop's own bot (token stays on the server), the shared-bot link as a
 // fallback, and the seller's bot texts.
 import { useEffect, useState } from "react";
-import { Button } from "@/components/Button";
+import { Button, buttonClass } from "@/components/Button";
+import { findBotToken } from "@/lib/channels/botToken";
 import { Card } from "@/components/Card";
 import { Field } from "@/components/Field";
 import type { Copy } from "./copy";
@@ -20,6 +21,7 @@ export function TelegramCard({ shopId, sharedBot, c }: { shopId: string; sharedB
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [cmdCopied, setCmdCopied] = useState(false);
 
   useEffect(() => {
     setState(null);
@@ -57,6 +59,7 @@ export function TelegramCard({ shopId, sharedBot, c }: { shopId: string; sharedB
     }
   };
 
+  const found = findBotToken(token);
   const own = state?.bot;
   const ownLink = own ? `https://t.me/${own.username}` : null;
   // Opening this link sends `/start <shop id>` to the shared bot, which ties the chat to this shop.
@@ -83,20 +86,39 @@ export function TelegramCard({ shopId, sharedBot, c }: { shopId: string; sharedB
         ) : (
           <>
             <p className="text-sm text-muted">{c.ownBotHint}</p>
+            <ol className="grid list-decimal gap-1 pl-5 text-sm">
+              {c.ownBotSteps.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <a href="https://t.me/BotFather" target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+                {c.ownBotOpen}
+              </a>
+              <Button
+                variant="secondary"
+                onClick={() => navigator.clipboard?.writeText("/newbot").then(() => setCmdCopied(true), () => {})}
+              >
+                {cmdCopied ? c.telegramCopied : c.ownBotCopyCmd}
+              </Button>
+            </div>
             <Field
+              as="textarea"
               label={c.ownBotToken}
               value={token}
               autoComplete="off"
               spellCheck={false}
-              placeholder="123456789:AA…"
+              placeholder="123456789:AAH…"
+              hint={found ? c.ownBotFound : c.ownBotLost}
+              error={token.trim() && !found ? c.ownBotNotFound : undefined}
               onChange={(e) => setToken(e.target.value)}
             />
             <div>
               <Button
                 loading={busy}
                 loadingText={c.ownBotConnecting}
-                disabled={!token.trim() || !state}
-                onClick={() => call("POST", { token })}
+                disabled={!found || !state}
+                onClick={() => call("POST", { token: found })}
               >
                 {c.ownBotConnect}
               </Button>
