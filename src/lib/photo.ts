@@ -8,10 +8,10 @@ export function fitWithin(w: number, h: number, max = MAX_SIDE): { w: number; h:
   return { w: Math.round(w * k), h: Math.round(h * k) };
 }
 
-/** JPEG data URL of `file` at most MAX_SIDE px wide/high. Throws when the browser can't decode it (e.g. HEIC). */
-export async function shrinkPhoto(file: Blob): Promise<string> {
+/** JPEG data URL of `file` at most `max` px wide/high. Throws when the browser can't decode it (e.g. HEIC). */
+export async function shrinkPhoto(file: Blob, max = MAX_SIDE): Promise<string> {
   const img = await createImageBitmap(file);
-  const { w, h } = fitWithin(img.width, img.height);
+  const { w, h } = fitWithin(img.width, img.height, max);
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;

@@ -10,6 +10,7 @@ import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/Skeleton";
 import { formatApiError, type ApiErrorBody } from "@/lib/demo";
+import { shrinkPhoto } from "@/lib/photo";
 import type { ShopConfig } from "@/lib/schemas";
 import type { Lang } from "@/lib/strings";
 import { COPY } from "./copy";
@@ -43,6 +44,7 @@ export function ShopSettings({ lang }: { lang: Lang }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [bot, setBot] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Record<string, string>>({});
 
   const load = useCallback(async (lang: Lang, id?: string | null) => {
     setLoading(true);
@@ -78,6 +80,32 @@ export function ShopSettings({ lang }: { lang: Lang }) {
     load(lang, param);
     // Mount only: flipping BM/EN must not reload and drop unsaved edits.
   }, [load]);
+
+  useEffect(() => {
+    if (!shopId) return;
+    fetch(`/api/items/photo?shop=${encodeURIComponent(shopId)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ photos: Record<string, string> }>) : { photos: {} }))
+      .then((j) => setPhotos(j.photos))
+      .catch(() => setPhotos({}));
+  }, [shopId]);
+
+  /** Upload (shrunk to 800 px) or remove an item's photo right away; it is not part of Save. Throws on failure. */
+  const setPhoto = async (name: string, file: File | null) => {
+    const image = file ? await shrinkPhoto(file, 800) : null;
+    const res = await fetch("/api/items/photo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ shopId, item: name, image }),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const { url } = (await res.json()) as { url: string | null };
+    setPhotos((p) => {
+      const next = { ...p };
+      if (url) next[name] = url;
+      else delete next[name];
+      return next;
+    });
+  };
 
   useEffect(() => {
     fetch("/api/telegram/bot")
@@ -358,6 +386,10 @@ export function ShopSettings({ lang }: { lang: Lang }) {
                     onClick={() => setEditing(idx)}
                     className="flex min-h-15 w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors duration-[120ms] hover:bg-raised"
                   >
+                    {photos[item.name.trim()] && (
+                      // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed Storage link
+                      <img src={photos[item.name.trim()]} alt="" className="size-11 shrink-0 rounded-control object-cover" />
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate font-semibold ${item.name.trim() ? "" : "text-bad"}`}>
                         {item.name.trim() || c.unnamedItem}
@@ -514,6 +546,9 @@ export function ShopSettings({ lang }: { lang: Lang }) {
           c={c}
           onChange={(patch) => updateItem(editing, patch)}
           onRemove={() => remove("items", editing, editingItem.name.trim() || c.unnamedItem)}
+          photo={photos[editingItem.name.trim()]}
+          saved={!!savedJson && (JSON.parse(savedJson) as ShopConfig).items.some((i) => i.name === editingItem.name.trim())}
+          onPhoto={(file) => setPhoto(editingItem.name.trim(), file)}
           onClose={() => setEditing(null)}
         />
       )}
