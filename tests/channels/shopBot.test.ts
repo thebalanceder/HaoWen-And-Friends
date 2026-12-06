@@ -9,7 +9,7 @@ import {
   connectShopBot, DEFAULT_BOT_TEXTS, disconnectShopBot, fillText, saveShopTexts, shopBot, shopTexts,
 } from "@/lib/channels/shopBot";
 import {
-  handleTelegramUpdate, MENU_KEYBOARD, menuText, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
+  handleTelegramUpdate, MENU_KEYBOARD, menuText, ORDER_KEYBOARD, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
 } from "@/lib/channels/telegram";
 import { findBotToken } from "@/lib/channels/botToken";
 import type { ProcessResult } from "@/lib/schemas";
@@ -263,7 +263,7 @@ describe("per-shop Telegram bots", () => {
     await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send });
     expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("Thanks, Aina!"), MENU_KEYBOARD); // default welcome
     await handleTelegramUpdate(SHOP, at(3, "nak"), db, { send, process: vi.fn().mockResolvedValue(processed) });
-    expect(send).toHaveBeenLastCalledWith("777001", "OK Aina, RM28.00");
+    expect(send).toHaveBeenLastCalledWith("777001", "OK Aina, RM28.00", ORDER_KEYBOARD);
   });
 
   it("reads texts saved as a JSON string by the old save (run 7 N4)", async () => {

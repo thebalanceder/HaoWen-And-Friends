@@ -7,6 +7,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
+import { cancelOrder } from "../orderActions";
 import { processMessage } from "../process";
 import { approveDraft, pickupText, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
@@ -52,6 +53,15 @@ const botToken = () => {
 export type SendExtra = { reply_markup?: unknown };
 /** The bot's "Menu" button under the chat box: tapping it sends the text "Menu". */
 export const MENU_KEYBOARD: SendExtra = { reply_markup: { keyboard: [[{ text: "Menu" }]], resize_keyboard: true, is_persistent: true } };
+
+/** Under the order-received reply: Menu, and a Cancel order button (it sends "Batal pesanan / Cancel order"). */
+export const CANCEL_BUTTON = "Batal pesanan / Cancel order";
+export const ORDER_KEYBOARD: SendExtra = {
+  reply_markup: { keyboard: [[{ text: "Menu" }, { text: CANCEL_BUTTON }]], resize_keyboard: true, is_persistent: true },
+};
+const YES = "Ya / Yes";
+const NO = "Tidak / No";
+const YES_NO: SendExtra = { reply_markup: { keyboard: [[{ text: YES }, { text: NO }]], resize_keyboard: true, one_time_keyboard: true } };
 
 /** Send one message to a chat, through `token` (a shop's own bot) or else the shared bot. */
 export async function sendTelegram(chatId: string, text: string, token: string = botToken(), extra: SendExtra = {}): Promise<unknown> {
@@ -102,6 +112,7 @@ export type TelegramOutcome =
   | { kind: "welcomed"; customer_id: string; name: string }
   | { kind: "named"; customer_id: string; name: string }
   | { kind: "menu"; customer_id: string }
+  | { kind: "cancel"; customer_id: string; step: "asked" | "cancelled" | "kept" | "requested" | "none" }
   | { kind: "shop_info"; shop_id: string }
   | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean };
 
@@ -144,10 +155,10 @@ export async function handleTelegramUpdate(
   const run = deps.process ?? processMessage;
 
   const customer = (
-    await db.query<{ id: string; display_name: string }>(
+    await db.query<{ id: string; display_name: string; bot_state: string | null }>(
       `insert into customers (shop_id, display_name, channel, channel_ref) values ($1, '', 'telegram', $2)
        on conflict (shop_id, channel, channel_ref) do update set display_name = customers.display_name
-       returning id, display_name`,
+       returning id, display_name, bot_state`,
       [shopId, chatId],
     )
   ).rows[0];
@@ -181,6 +192,9 @@ export async function handleTelegramUpdate(
     return { kind: "named", customer_id: customer.id, name: entered };
   }
 
+  const cancel = await botCancel(db, shopId, customer, text, m.photo?.length ? null : new Date(m.date * 1000).toISOString(), chatId, send);
+  if (cancel) return cancel;
+
   if (MENU.test(text.trim()) && !m.photo?.length) {
     await send(chatId, (await menuText(db, shopId, fill(t.menu_header))) || fill(t.menu_header), MENU_KEYBOARD);
     return { kind: "menu", customer_id: customer.id };
@@ -204,7 +218,7 @@ export async function handleTelegramUpdate(
   const order = result.order_id && result.message_id ? await newOrderSummary(db, result.order_id, result.message_id) : null;
   if (order) {
     try {
-      await send(chatId, fill(t.order_received, order));
+      await send(chatId, fill(t.order_received, order), ORDER_KEYBOARD);
       acknowledged = true;
     } catch (e) {
       console.error("telegram: order acknowledgement not sent", e);
@@ -214,6 +228,76 @@ export async function handleTelegramUpdate(
 }
 
 const rm = (n: number) => `RM${n.toFixed(2)}`;
+
+const CANCEL = /^\s*\/?(?:cancel|batal|batalkan)(?:@\w+)?(?:\s+(?:order|pesanan|tempahan))?\s*$/i;
+// the whole message must be the answer: "ok nak 2 karipap" is a new order, not a yes
+const SAYS_YES = /^\s*(?:ya|yes|y|ok|okay|boleh|betul|ya \/ yes)[.!\s]*$/i;
+const SAYS_NO = /^\s*(?:tidak|tak|no|n|jangan|tidak \/ no)[.!\s]*$/i;
+
+/** Cancel through the bot (Tee, run 7). "cancel" / the Cancel order button on the customer's latest live order:
+ *  still Received -> "Cancel 2 × Karipap (RM16.00)? Yes / No", and Yes cancels it (stock and capacity freed, logged);
+ *  already Preparing or Ready -> a cancel request in Needs a look that the seller accepts (Accept cancel) or answers.
+ *  Fixed texts from the DB, no AI words (AGENTS.md rule 4 exception). Null: not a cancel message. */
+async function botCancel(
+  db: Db, shopId: string, customer: { id: string; bot_state: string | null }, text: string, sentAt: string | null,
+  chatId: string, send: NonNullable<TelegramDeps["send"]>,
+): Promise<TelegramOutcome | null> {
+  const out = (step: Extract<TelegramOutcome, { kind: "cancel" }>["step"]): TelegramOutcome => ({ kind: "cancel", customer_id: customer.id, step });
+  const pending = customer.bot_state?.match(/^cancel:(.+)$/)?.[1];
+  if (customer.bot_state) await db.query(`update customers set bot_state = null where id = $1`, [customer.id]);
+  if (pending && sentAt && (SAYS_YES.test(text) || SAYS_NO.test(text))) {
+    const order = await liveOrder(db, shopId, customer.id, pending);
+    if (!SAYS_YES.test(text) || !order) {
+      await send(chatId, order ? "OK, pesanan kekal. / OK, your order stays." : NO_LIVE, MENU_KEYBOARD);
+      return out("kept");
+    }
+    if (order.stage !== "received") return request(order);
+    await cancelOrder(db, shopId, order.id);
+    // the confirmation draft waiting for the seller is about an order that is gone
+    await db.query(`update messages set status = 'discarded' where reply_to = $1 and direction = 'out' and status = 'draft'`, [order.source]);
+    await send(chatId, `Pesanan dibatalkan / Order cancelled: ${order.summary}.`, MENU_KEYBOARD);
+    return out("cancelled");
+  }
+  if (!sentAt || !(CANCEL.test(text) || text.trim().toLowerCase() === CANCEL_BUTTON.toLowerCase())) return null;
+  const order = await liveOrder(db, shopId, customer.id);
+  if (!order) {
+    await send(chatId, NO_LIVE, MENU_KEYBOARD);
+    return out("none");
+  }
+  if (order.stage !== "received") return request(order);
+  await db.query(`update customers set bot_state = $2 where id = $1`, [customer.id, `cancel:${order.id}`]);
+  await send(chatId, `Batalkan ${order.summary}? / Cancel ${order.summary}?`, YES_NO);
+  return out("asked");
+
+  async function request(o: LiveOrder): Promise<TelegramOutcome> {
+    // a cancel message in Needs a look; the seller's Accept cancel re-runs it on this order (resolveChange)
+    const ai = { label: "cancel", lines: [], pickup: null, payment_method: null, change: null, confidence: 1, draft: "" };
+    await db.query(`
+      insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, label, ai_json)
+      values ($1, $2, 'in', 'telegram', $3, $4, 'needs_review', 'cancel', $5::text::jsonb)`,
+    [shopId, customer.id, text, sentAt, JSON.stringify({ reason: "cancel_request", candidate_order_ids: [o.id], ai })]);
+    await send(chatId, `Pesanan ${o.summary} sedang disediakan, jadi penjual perlu setuju dulu. Kami dah hantar permintaan batal. / ` +
+      `Your order ${o.summary} is already being prepared, so the seller has to agree. We sent them your cancel request.`, MENU_KEYBOARD);
+    return out("requested");
+  }
+}
+
+const NO_LIVE = "Tiada pesanan aktif untuk dibatalkan. / You have no open order to cancel.";
+type LiveOrder = { id: string; stage: string; source: string | null; summary: string };
+
+/** The customer's latest live order (or `id`, if still live) as "2 × Karipap (RM16.00)", order prices. */
+async function liveOrder(db: Db, shopId: string, customerId: string, id?: string): Promise<LiveOrder | null> {
+  const rows = (await db.query<{ id: string; stage: string; source: string | null; name: string; qty: number; price: string }>(`
+    select o.id, o.stage, o.source_message_id as source, i.name, l.qty, l.unit_price as price
+    from orders o join order_lines l on l.order_id = o.id join items i on i.id = l.item_id
+    where o.id = (select id from orders where shop_id = $1 and customer_id = $2 and status in ('open', 'over_capacity')
+                  and ($3::uuid is null or id = $3::uuid) order by created_at desc limit 1)
+    order by i.name`, [shopId, customerId, id ?? null])).rows;
+  if (!rows.length) return null;
+  const total = rows.reduce((s, r) => s + r.qty * Number(r.price), 0);
+  return { id: rows[0].id, stage: rows[0].stage, source: rows[0].source,
+    summary: `${rows.map((r) => `${r.qty} × ${r.name}`).join(", ")} (${rm(total)})` };
+}
 
 /** How to order from the menu, under the item lines. */
 export const MENU_HOWTO = "Taip pesanan, cth: 2 {item} esok 10 pagi / Type your order, e.g. 2 {item} tomorrow 10am";

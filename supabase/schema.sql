@@ -60,6 +60,7 @@ create table customers (
   email text,                               -- from the Google Form CSV, for order-tracker notices
   track_token uuid not null default gen_random_uuid() unique, -- customer's /track/<token> link to their orders
   channel_ref text,                         -- telegram chat.id, or the name in a chat export
+  bot_state text,                           -- what the bot waits for from this customer, e.g. 'cancel:<order id>'
   created_at timestamptz not null default now(),
   unique (shop_id, channel, channel_ref)
 );
