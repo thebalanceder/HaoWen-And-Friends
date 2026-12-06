@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AiPaused } from "@/lib/ilmu";
-import { emptyDraft, runSetupTurn, SetupDraft, TranscriptEntry } from "@/lib/setup";
+import { emptyDraft, runSetupTurn, SetupDraft, SetupStep, TranscriptEntry } from "@/lib/setup";
 
 const Body = z.object({
   message: z.string().max(4000).default(""),
@@ -13,6 +13,7 @@ const Body = z.object({
     .optional(),
   draft: SetupDraft.optional(),
   transcript: z.array(TranscriptEntry).max(40).default([]),
+  asked: z.array(SetupStep).max(6).default([]),
 });
 
 export async function POST(req: Request) {
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid setup message" }, { status: 400 });
   }
-  const { message, image, draft, transcript } = parsed.data;
+  const { message, image, draft, transcript, asked } = parsed.data;
   if (!message.trim() && !image) {
     return NextResponse.json({ error: "Send a message or a price-list photo" }, { status: 400 });
   }
@@ -32,6 +33,7 @@ export async function POST(req: Request) {
       image,
       draft: draft ?? emptyDraft("ms"),
       transcript,
+      asked,
     });
     return NextResponse.json(out);
   } catch (e) {

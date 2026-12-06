@@ -26,6 +26,80 @@ export const SetupAiOutput = z.object({
 });
 export type SetupAiOutput = z.infer<typeof SetupAiOutput>;
 
+/** What the setup chat asks, in order. The app (not the AI) picks the next question, so it can't loop or skip. */
+export const SetupStep = z.enum(["name", "business_type", "items", "lead_time", "tone", "done"]);
+export type SetupStep = z.infer<typeof SetupStep>;
+export type SetupTurnOutput = SetupAiOutput & { asked: SetupStep[] };
+
+/** The next question. lead_time and tone are optional, so they are asked once (tracked in `asked`). */
+export function nextSetupStep(draft: SetupDraft, asked: SetupStep[]): SetupStep {
+  if (!draft.name.trim()) return "name";
+  if (!draft.business_type) return "business_type";
+  if (draft.items.length === 0) return "items";
+  if (draft.business_type === "made_to_order" && !asked.includes("lead_time")) return "lead_time";
+  if (draft.tone_examples.length < 3 && !asked.includes("tone")) return "tone";
+  return "done";
+}
+
+const QUESTIONS: Record<"ms" | "en", Record<SetupStep, { q: string; chips: string[] }>> = {
+  en: {
+    name: { q: "What's your shop name?", chips: [] },
+    business_type: {
+      q: "Do you make to order (kuih, cakes, food) or sell from stock (clothes, frozen food)?",
+      chips: ["Made to order", "Sell from stock"],
+    },
+    items: { q: 'What do you sell? Send items and prices, e.g. "Karipap RM8 per box", or snap your price list.', chips: [] },
+    lead_time: { q: "How many days' notice do you need before an order? (0 = same day)", chips: ["Same day", "1 day", "2 days"] },
+    tone: {
+      q: "Send up to 3 replies you usually give customers on WhatsApp, one per line, so drafts sound like you. Or tap Skip.",
+      chips: ["Skip"],
+    },
+    done: { q: "All set! Check your shop card and tap Save shop.", chips: [] },
+  },
+  ms: {
+    name: { q: "Apa nama kedai anda?", chips: [] },
+    business_type: {
+      q: "Anda buat ikut tempahan (kuih, kek, makanan) atau jual stok sedia ada (baju, makanan sejuk beku)?",
+      chips: ["Buat ikut tempahan", "Jual stok sedia ada"],
+    },
+    items: { q: 'Apa yang anda jual? Hantar item dan harga, cth. "Karipap RM8 sekotak", atau ambil gambar senarai harga.', chips: [] },
+    lead_time: { q: "Berapa hari awal pelanggan perlu tempah? (0 = hari yang sama)", chips: ["Hari yang sama", "1 hari", "2 hari"] },
+    tone: {
+      q: "Hantar sehingga 3 balasan biasa anda kepada pelanggan di WhatsApp, satu setiap baris, supaya draf berbunyi seperti anda. Atau tekan Langkau.",
+      chips: ["Langkau"],
+    },
+    done: { q: "Siap! Semak kad kedai dan tekan Simpan kedai.", chips: [] },
+  },
+};
+
+export const setupQuestion = (step: SetupStep, lang: "ms" | "en") => QUESTIONS[lang][step];
+
+const SKIP = /^(skip|langkau|tak ?(apa|ada)|no|none|tiada)\.?$/i;
+
+/**
+ * Fill the field the seller was just asked about when the AI left it out, from the plain answer.
+ * Only fills what is still missing, so anything the AI read stays.
+ */
+export function applySetupAnswer(prev: SetupDraft, next: SetupDraft, step: SetupStep, message: string, hasImage: boolean): SetupDraft {
+  const text = message.trim();
+  if (!text || hasImage) return next;
+  if (step === "name" && !next.name.trim() && text.length <= 60 && !/\d|\brm\b/i.test(text)) {
+    return { ...next, name: text.replace(/[.!]+$/, "") };
+  }
+  if (step === "business_type" && !next.business_type) {
+    if (/stok|stock|sedia ada|ready/i.test(text)) return { ...next, business_type: "sell_from_stock" };
+    if (/tempah|order|buat|made|siap/i.test(text)) return { ...next, business_type: "made_to_order" };
+  }
+  if (step === "lead_time") {
+    const days = /same day|hari (yang )?sama|hari ini|today/i.test(text) ? 0 : Number(text.match(/\d+/)?.[0]);
+    if (Number.isInteger(days) && days >= 0 && days <= 30) return { ...next, lead_time_days: days };
+  }
+  if (step === "tone" && next.tone_examples.length === prev.tone_examples.length && !SKIP.test(text)) {
+    return mergeDraft(next, { tone_examples: text.split("\n").map((l) => l.replace(/^\s*(\d+[.)]|[-*•])\s*/, "")) });
+  }
+  return next;
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 export function emptyDraft(language: "ms" | "en" = "ms"): SetupDraft {
@@ -99,7 +173,7 @@ export function mergeDraft(prev: SetupDraft, patch: Partial<SetupDraft>): SetupD
   return {
     name: patch.name?.trim() ? patch.name.trim() : prev.name,
     business_type: patch.business_type ?? prev.business_type,
-    language: patch.language ?? prev.language,
+    language: prev.language, // the seller's BM/EN pick, never the AI's guess
     tone_examples: [...toneSet.values()].slice(0, 5),
     facts: patch.facts?.length ? patch.facts : prev.facts ?? [], // zod defaults an omitted list to []: don't wipe saved facts
     unanswered_hours: patch.unanswered_hours ?? prev.unanswered_hours,
@@ -115,6 +189,7 @@ export function buildSetupPrompt(input: {
   hasImage: boolean;
   draft: SetupDraft;
   transcript: TranscriptEntry[];
+  step?: SetupStep;
 }): string {
   const history = input.transcript
     .slice(-10)
@@ -124,20 +199,24 @@ export function buildSetupPrompt(input: {
   return [
     "You are KedaiAgent's friendly shop setup assistant for Malaysian WhatsApp micro-sellers.",
     "Goal: help the seller configure their shop in under 2 minutes by asking ONE short, plain question at a time.",
-    "Reply in the same language the seller uses (Bahasa Melayu or English). Never use jargon.",
+    input.draft.language === "en"
+      ? "Write `reply` in English, even if the seller mixes in Malay words. Never use jargon."
+      : "Write `reply` in Bahasa Melayu, even if the seller mixes in English words. Never use jargon.",
+    "In `reply`, only confirm in one or two short sentences what you understood. Do NOT ask a question: the app adds the next question itself.",
     "Collect these fields into `draft`:",
     "1. `name`: shop name.",
     "2. `business_type`: 'made_to_order' (kuih, cakes, food, bouquets, crafts) or 'sell_from_stock' (bundle, clothes, merch, frozen food).",
-    "3. `items`: name, price (RM, never invent prices not stated or shown in the photo), unit (kotak, pek, helai, pcs, etc.), common short aliases (e.g. 'sm' for 'Seri Muka'), optional `daily_capacity` (made_to_order) or `stock_qty`/`low_stock_at`/`unit_cost` (sell_from_stock).",
+    "3. `items`: name, price (RM, never invent prices not stated or shown in the photo), unit (kotak, pek, helai, pcs, etc.), common short aliases (e.g. 'sm' for 'Seri Muka'), optional `unit_cost` (what one unit costs the seller to make or buy, if they say), optional `daily_capacity` (made_to_order) or `stock_qty`/`low_stock_at` (sell_from_stock).",
     "4. If made_to_order: optional `ingredients` (name, buy_unit, cost_per_buy_unit, in_pantry) and `recipe` per item, plus `lead_time_days`.",
-    "5. `tone_examples`: up to 3 examples of how the seller normally replies to customers on WhatsApp.",
+    "5. `tone_examples`: up to 3 examples of how the seller normally replies to customers on WhatsApp. Copy each reply the seller sends word for word, one entry per reply.",
     "6. Optional `facts`: short shop facts customers ask about (pickup place, halal, payment method, minimum order), one per entry. Send the whole list when it changes.",
     input.hasImage
       ? "A menu / price-list photo is attached. Read EVERY visible item, its price in RM, unit, and useful Malay/English aliases into `draft.items`. Confirm what you found."
       : "",
     "Always preserve existing fields in `draft` unless the seller explicitly asks to change them.",
-    "Set `ready: true` when name, business_type, and at least 1 item with price are filled (and you've asked about tone or the seller says they are done).",
-    "Give 2-3 short `quick_replies` matching the current question (e.g. ['Buat ikut tempahan', 'Jual stok sedia ada'] when business_type is null).",
+    input.step ? `The question the seller is answering now is about: ${input.step}.` : "",
+    "Set `ready: true` when name, business_type, and at least 1 item with price are filled.",
+    "Return `quick_replies` as an empty list.",
     "",
     `Current draft JSON:\n${JSON.stringify(input.draft)}`,
     history ? `\nConversation so far:\n${history}` : "",
@@ -156,46 +235,44 @@ export async function runSetupTurn(
     image?: string;
     draft: SetupDraft;
     transcript: TranscriptEntry[];
+    asked?: SetupStep[];
   },
   deps?: { call?: CallFn },
-): Promise<SetupAiOutput> {
+): Promise<SetupTurnOutput> {
   const call: CallFn = deps?.call ?? (await import("./ilmu")).callJson;
+  const lang = input.draft.language;
+  const prevAsked = input.asked ?? [];
+  const step = nextSetupStep(input.draft, prevAsked); // the question the seller is answering
+  const asked = step === "lead_time" || step === "tone" ? [...prevAsked, step] : prevAsked;
   const prompt = buildSetupPrompt({
     message: input.message,
     hasImage: Boolean(input.image),
     draft: input.draft,
     transcript: input.transcript,
+    step,
   });
 
+  let ack = "";
+  let draft = input.draft;
   try {
     const out = await call(prompt, SetupAiOutput, input.image ? [input.image] : []);
-    const merged = mergeDraft(input.draft, out.draft);
-    return {
-      reply: out.reply,
-      draft: merged,
-      quick_replies: out.quick_replies,
-      ready: out.ready && isDraftReady(merged),
-    };
+    ack = out.reply;
+    draft = mergeDraft(input.draft, out.draft);
   } catch (e) {
     if (e instanceof Error && e.name === "AiPaused") throw e;
-    if (e instanceof Error && e.name === "AiInvalid") {
-      const isEn = input.draft.language === "en";
-      return {
-        reply: isEn
-          ? "Sorry, I didn't quite catch that. Could you tell me your shop name or items and prices?"
-          : "Maaf, saya kurang jelas tadi. Boleh beritahu nama kedai atau senarai item dan harganya?",
-        draft: input.draft,
-        quick_replies:
-          input.draft.business_type === null
-            ? isEn
-              ? ["Made to order", "Sell from stock"]
-              : ["Buat ikut tempahan", "Jual stok sedia ada"]
-            : [],
-        ready: isDraftReady(input.draft),
-      };
-    }
-    throw e;
+    if (!(e instanceof Error && e.name === "AiInvalid")) throw e;
   }
+  draft = applySetupAnswer(input.draft, draft, step, input.message, Boolean(input.image));
+  const next = nextSetupStep(draft, asked);
+  const { q, chips } = setupQuestion(next, lang);
+  const ready = isDraftReady(draft);
+  return {
+    reply: ack ? `${ack}\n\n${q}` : q,
+    draft,
+    quick_replies: chips,
+    ready,
+    asked,
+  };
 }
 
 async function loadShopConfigWith(q: Query, ownerUserId: string, shopId: string): Promise<ShopConfig | null> {
