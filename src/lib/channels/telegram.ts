@@ -360,7 +360,10 @@ export async function menuText(db: Db, shopId: string, header: string): Promise<
     )
   ).rows;
   if (!items.length) return "";
-  return [header, ...items.map((i) => `• ${i.name}: ${rm(Number(i.price))} / ${i.unit}`), "", MENU_HOWTO.replaceAll("{item}", items[0].name)].join("\n");
+  const lines = items.map((i) => `• ${i.name}: ${rm(Number(i.price))} / ${i.unit}`).join("\n");
+  // a header with {items} (sellers typed it in run 7) gets the lines there; otherwise they go under it
+  const head = header.includes("{items}") ? header.replaceAll("{items}", lines) : `${header}\n${lines}`;
+  return [head, "", MENU_HOWTO.replaceAll("{item}", items[0].name)].join("\n");
 }
 
 /** The menu items that have a photo (same filter and DB prices as menuText), captioned "Karipap: RM8.00 / box". */

@@ -207,6 +207,7 @@ describe("per-shop Telegram bots", () => {
     expect(await menuText(db, SHOP, "Menu:")).toBe("Menu:\n• Kuih lapis: RM10.00 / kotak\n• Seri muka: RM12.00 / kotak\n\n" +
       "Taip pesanan, cth: 2 Kuih lapis esok 10 pagi / Type your order, e.g. 2 Kuih lapis tomorrow 10am");
     expect(await menuText(db, SHOP2, "M")).not.toContain("jeans");
+    expect(await menuText(db, SHOP, "Menu:\n{items}\nOrder now!")).toMatch(/^Menu:\n• Kuih lapis: RM10\.00 \/ kotak\n• Seri muka: RM12\.00 \/ kotak\nOrder now!\n/);
 
     const send = vi.fn().mockResolvedValue({ ok: true });
     const process = vi.fn();
