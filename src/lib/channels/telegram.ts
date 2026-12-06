@@ -48,12 +48,17 @@ const botToken = () => {
   return token;
 };
 
+/** Extra sendMessage fields, e.g. a reply keyboard. */
+export type SendExtra = { reply_markup?: unknown };
+/** The bot's "Menu" button under the chat box: tapping it sends the text "Menu". */
+export const MENU_KEYBOARD: SendExtra = { reply_markup: { keyboard: [[{ text: "Menu" }]], resize_keyboard: true, is_persistent: true } };
+
 /** Send one message to a chat, through `token` (a shop's own bot) or else the shared bot. */
-export async function sendTelegram(chatId: string, text: string, token: string = botToken()): Promise<unknown> {
+export async function sendTelegram(chatId: string, text: string, token: string = botToken(), extra: SendExtra = {}): Promise<unknown> {
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text }),
+    body: JSON.stringify({ chat_id: chatId, text, ...extra }),
   });
   if (!res.ok) throw new Error(`Telegram sendMessage failed: ${res.status}`);
   return res.json();
@@ -86,7 +91,7 @@ export async function photoDataUrl(fileId: string, token: string = botToken()): 
 }
 
 export type TelegramDeps = {
-  send?: (chatId: string, text: string) => Promise<unknown>;
+  send?: (chatId: string, text: string, extra?: SendExtra) => Promise<unknown>;
   process?: (shopId: string, msg: NormalizedMessage, db: Db) => Promise<ProcessResult>;
   downloadPhoto?: (fileId: string) => Promise<string>;
 };
@@ -105,7 +110,7 @@ export const cleanName = (s: string) =>
   s.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, 80);
 const START = /^\/start(?:@\w+)?(?:\s|$)/i;
 const BARE = /^\/(?:start|shop)(?:@\w+)?\s*$/i;
-const MENU = /^\/?menu(?:@\w+)?\s*$/i;
+const MENU = /^\/?(?:menu|harga|price|prices|senarai harga)(?:@\w+)?\s*\??\s*$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The shop id in `/start <shop id>`, sent when a customer opens the seller's t.me link; else null. */
@@ -135,7 +140,7 @@ export async function handleTelegramUpdate(
   const m = update.message;
   if (!m) return { kind: "ignored", reason: "no message" };
   const chatId = String(m.chat.id);
-  const send = deps.send ?? sendTelegram;
+  const send = deps.send ?? ((c: string, x: string, e?: SendExtra) => sendTelegram(c, x, undefined, e));
   const run = deps.process ?? processMessage;
 
   const customer = (
@@ -158,7 +163,7 @@ export async function handleTelegramUpdate(
 
   if (START.test(text)) {
     if (name) {
-      await send(chatId, await welcomeWithMenu(name));
+      await send(chatId, await welcomeWithMenu(name), MENU_KEYBOARD);
       return { kind: "welcomed", customer_id: customer.id, name };
     }
     await send(chatId, fill(t.ask_name));
@@ -172,12 +177,12 @@ export async function handleTelegramUpdate(
     }
     const entered = cleanName(text);
     await db.query(`update customers set display_name = $2 where id = $1`, [customer.id, entered]);
-    await send(chatId, await welcomeWithMenu(entered));
+    await send(chatId, await welcomeWithMenu(entered), MENU_KEYBOARD);
     return { kind: "named", customer_id: customer.id, name: entered };
   }
 
   if (MENU.test(text.trim()) && !m.photo?.length) {
-    await send(chatId, (await menuText(db, shopId, fill(t.menu_header))) || fill(t.menu_header));
+    await send(chatId, (await menuText(db, shopId, fill(t.menu_header))) || fill(t.menu_header), MENU_KEYBOARD);
     return { kind: "menu", customer_id: customer.id };
   }
 
@@ -210,7 +215,11 @@ export async function handleTelegramUpdate(
 
 const rm = (n: number) => `RM${n.toFixed(2)}`;
 
-/** The header plus one line per item a customer can order now (active, and in stock when stock is tracked). */
+/** How to order from the menu, under the item lines. */
+export const MENU_HOWTO = "Taip pesanan, cth: 2 {item} esok 10 pagi / Type your order, e.g. 2 {item} tomorrow 10am";
+
+/** The header, one "Karipap: RM8.00 / box" line per item a customer can order now (active, and in stock when
+ *  stock is tracked), then how to order. Prices are the DB's. */
 export async function menuText(db: Db, shopId: string, header: string): Promise<string> {
   const items = (
     await db.query<{ name: string; price: string; unit: string }>(
@@ -220,7 +229,7 @@ export async function menuText(db: Db, shopId: string, header: string): Promise<
     )
   ).rows;
   if (!items.length) return "";
-  return [header, ...items.map((i) => `• ${i.name} — ${rm(Number(i.price))} / ${i.unit}`)].join("\n");
+  return [header, ...items.map((i) => `• ${i.name}: ${rm(Number(i.price))} / ${i.unit}`), "", MENU_HOWTO.replaceAll("{item}", items[0].name)].join("\n");
 }
 
 /** {items}, {total}, {pickup}, {track} of the order this message created; null when it only changed an older order. */
@@ -322,7 +331,7 @@ export async function receiveShopBotUpdate(
 ): Promise<TelegramOutcome> {
   if (!(await firstDelivery(db, shopId, update.update_id))) return { kind: "ignored", reason: "duplicate update" };
   return handleTelegramUpdate(shopId, update, db, {
-    send: (chatId, text) => sendTelegram(chatId, text, token),
+    send: (chatId, text, extra) => sendTelegram(chatId, text, token, extra),
     downloadPhoto: (fileId) => photoDataUrl(fileId, token),
     ...deps,
   });
