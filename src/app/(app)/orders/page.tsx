@@ -213,7 +213,7 @@ function LiveOrder({ order, late, ctx }: { order: OrderView; late: boolean; ctx:
         meta={
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Icon name="clock" className="size-4" />
-            {order.pickupAt ? `${s("inbox.pickup")} ${pickupTime(order.pickupAt, lang)}` : s("inbox.no_pickup")}
+            {order.pickupAt ? `${s("inbox.pickup")} ${pickupTime(order.pickupAt, lang) ?? s("orders.no_pickup_time")}` : s("inbox.no_pickup")}
           </span>
         }
         aside={<span className="shrink-0 text-xl font-bold tabular-nums">{rm(order.total)}</span>}

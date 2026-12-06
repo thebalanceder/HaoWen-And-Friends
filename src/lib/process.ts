@@ -4,6 +4,7 @@ import { AiInvalid, AiPaused } from "./ilmu";
 import { applyAi, asksOrderStatus, checkDraft, complaint, COMPLAINT_REPLY,finishMessage, loadItems, namesOtherCustomer, openOrders, OutOfStock, saveIncoming, similarReplies, statusReply, type Db, type Grounding, type Outcome, type Query } from "./orders";
 import { stripSummary } from "./replies";
 import { AiResult, NormalizedMessage, type ProcessResult } from "./schemas";
+import { timelessFact } from "./setup";
 
 function noDb(): Db {
   // shortcut: no server Postgres driver is installed yet; callers pass a Db until one is wired in (see P04 PR)
@@ -32,7 +33,7 @@ export const reportsProblem = (text: string | null | undefined) =>
 const DAY_PARTS: [RegExp, string][] = [
   [/\b(pagi|morning)\b/i, "07"], [/\b(tengah ?hari|tgh ?hari|noon|lunch)\b/i, "12"],
   [/\b(petang|ptg|evening|afternoon)\b/i, "16"], [/\b(malam|night|tonight)\b/i, "20"]];
-const CLOCK = /\b(pukul|pkl|jam)\s*\d|\b\d{1,2}(?:[:.]\d{2})?\s*(am|pm|pg|ptg)\b|\b\d{1,2}:\d{2}\b/i;
+const CLOCK = /\b(pukul|pkl|jam)\s*\d|\b\d{1,2}(?:[:.]\d{2})?\s*(am|pm|pg|ptg|pagi|petang|malam|mlm)\b|\b\d{1,2}:\d{2}\b/i;
 
 /** The model copies the minutes of "now" into a pickup ("esok pagi" at 3:23 PM -> 7:23, #190). With no clock time in the
  *  message the minutes are :00, and a day-part word sets the hour (pagi 7, tengahari 12, petang 4, malam 8).
@@ -82,7 +83,7 @@ async function buildPrompt(q: Query, shopId: string, customerId: string, m: Norm
     `Days (use these dates for any day the customer names, e.g. "ahad" = Ahad/Sunday): ${weekDays(now).join("; ")}`,
     `Menu (use only these items, as the customer wrote them; never invent items or prices; price is RM per unit): ${JSON.stringify(
       items.map((i) => ({ name: i.name, aliases: i.aliases, unit: i.unit, price: i.price })))}`,
-    `Shop facts: ${JSON.stringify(shop?.facts ?? [])}`,
+    `Shop facts: ${JSON.stringify((shop?.facts ?? []).filter(timelessFact))}`,
     `Shop status: ${shop?.status ?? "open"} (open = taking orders; full = no more orders for today; closed = no new orders). Never promise what the status rules out.`,
     `qty is counted in the item's unit: convert pieces to units (unit "10 pcs" and "20 biji" -> qty 2). A vague amount ("sikit", "banyak") -> confidence 0.5.`,
     `This customer's open orders: ${JSON.stringify(

@@ -402,3 +402,12 @@ describe("saveShopConfig + loadShopConfig + plan reflection (PGlite)", () => {
     expect(stockPlan.profit).toBe(30);
   });
 });
+
+describe("timelessFact (run 7 N2)", () => {
+  it("drops shop notes with a day or time, keeps the rest", async () => {
+    const { timelessFact } = await import("@/lib/setup");
+    expect(timelessFact("Tempat pengambilan: ambil esok petang")).toBe(false);
+    expect(timelessFact("Ambil di rumah, Skudai")).toBe(true);
+    expect(mergeDraft(emptyDraft("ms"), { facts: ["Halal", "ambil esok petang"] }).facts).toEqual(["Halal"]);
+  });
+});

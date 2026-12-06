@@ -32,8 +32,9 @@ export function byPickupDay(orders: OrderView[], now: Date): DayGroup[] {
   return [...groups.values()];
 }
 
-/** "8:30 PG" in the seller's language. */
-export function pickupTime(iso: string, lang: Lang): string {
+/** "8:30 PG" in the seller's language; null for a date-only pickup (00:00, see tidyPickup), never "12:00 am". */
+export function pickupTime(iso: string, lang: Lang): string | null {
+  if (new Date(iso).toLocaleTimeString("en-GB", { timeZone: TZ }).startsWith("00:00")) return null;
   return new Date(iso).toLocaleTimeString(lang === "ms" ? "ms-MY" : "en-MY", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
 }
 
