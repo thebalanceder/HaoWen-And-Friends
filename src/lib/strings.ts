@@ -157,6 +157,7 @@ const dict = {
   "inbox.open_thread": { ms: "Buka mesej", en: "Open messages" },
   "inbox.pickup": { ms: "Ambil", en: "Pickup" },
   "inbox.no_pickup": { ms: "Tarikh ambil belum ada", en: "No pickup date yet" },
+  "orders.no_pickup_time": { ms: "masa belum ditetapkan", en: "time not set" },
   "inbox.open_orders": { ms: "Tempahan aktif", en: "Open orders" },
   "inbox.no_orders": { ms: "Tiada tempahan aktif.", en: "No open orders." },
   "filter.orders": { ms: "Ada tempahan", en: "With orders" },

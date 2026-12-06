@@ -100,6 +100,10 @@ export function applySetupAnswer(prev: SetupDraft, next: SetupDraft, step: Setup
   return next;
 }
 
+/** A shop note that names a day or time ("ambil esok petang") would be told to every customer as their pickup (run 7 N2). */
+export const timelessFact = (f: string) =>
+  !/\b(esok|besok|lusa|hari ini|harini|semalam|pagi|petang|ptg|malam|tengah ?hari|today|tomorrow|tonight|morning|afternoon|evening)\b/i.test(f);
+
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 export function emptyDraft(language: "ms" | "en" = "ms"): SetupDraft {
@@ -175,7 +179,7 @@ export function mergeDraft(prev: SetupDraft, patch: Partial<SetupDraft>): SetupD
     business_type: patch.business_type ?? prev.business_type,
     language: prev.language, // the seller's BM/EN pick, never the AI's guess
     tone_examples: [...toneSet.values()].slice(0, 5),
-    facts: patch.facts?.length ? patch.facts : prev.facts ?? [], // zod defaults an omitted list to []: don't wipe saved facts
+    facts: (patch.facts?.length ? patch.facts : prev.facts ?? []).filter(timelessFact), // zod defaults an omitted list to []: don't wipe saved facts
     unanswered_hours: patch.unanswered_hours ?? prev.unanswered_hours,
     lead_time_days: patch.lead_time_days ?? prev.lead_time_days,
     telegram_enabled: patch.telegram_enabled ?? prev.telegram_enabled,
@@ -209,7 +213,7 @@ export function buildSetupPrompt(input: {
     "3. `items`: name, price (RM, never invent prices not stated or shown in the photo), unit (kotak, pek, helai, pcs, etc.), common short aliases (e.g. 'sm' for 'Seri Muka'), optional `unit_cost` (what one unit costs the seller to make or buy, if they say), optional `daily_capacity` (made_to_order) or `stock_qty`/`low_stock_at` (sell_from_stock).",
     "4. If made_to_order: optional `ingredients` (name, buy_unit, cost_per_buy_unit, in_pantry) and `recipe` per item, plus `lead_time_days`.",
     "5. `tone_examples`: up to 3 examples of how the seller normally replies to customers on WhatsApp. Copy each reply the seller sends word for word, one entry per reply.",
-    "6. Optional `facts`: short shop facts customers ask about (pickup place, halal, payment method, minimum order), one per entry. Send the whole list when it changes.",
+    "6. Optional `facts`: short shop facts customers ask about (pickup place, halal, payment method, minimum order), one per entry. Send the whole list when it changes. Never put a day or time of day (esok, petang, pagi, tomorrow) in a fact: pickup times belong to each order.",
     input.hasImage
       ? "A menu / price-list photo is attached. Read EVERY visible item, its price in RM, unit, and useful Malay/English aliases into `draft.items`. Confirm what you found."
       : "",
