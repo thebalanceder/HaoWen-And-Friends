@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Icon } from "@/components/Icon";
-import { t, type Lang } from "@/lib/strings";
+import { t, type Lang, type StringKey } from "@/lib/strings";
 import type { FixResult } from "../orders/fix";
 import { FixNote } from "../orders/FixNote";
 import { pickOrderAction } from "./actions";
@@ -10,7 +10,9 @@ import { pickOrderAction } from "./actions";
 export type PickChoice = { id: string; summary: string; meta: string };
 
 /** One tap = this order. Each candidate is a full-width choice row. */
-export function PickOrder({ messageId, choices, lang }: { messageId: string; choices: PickChoice[]; lang: Lang }) {
+export function PickOrder({ messageId, choices, lang, legend = "tonight.which_order", button = "tonight.this_order" }: {
+  messageId: string; choices: PickChoice[]; lang: Lang; legend?: StringKey; button?: StringKey;
+}) {
   const [pending, start] = useTransition();
   const [picked, setPicked] = useState<string | null>(null);
   const [result, setResult] = useState<FixResult | null>(null);
@@ -22,7 +24,7 @@ export function PickOrder({ messageId, choices, lang }: { messageId: string; cho
 
   return (
     <fieldset className="grid gap-2" disabled={pending}>
-      <legend className="mb-2 text-sm font-semibold">{t(lang, "tonight.which_order")}</legend>
+      <legend className="mb-2 text-sm font-semibold">{t(lang, legend)}</legend>
       {choices.map((c) => {
         const busy = pending && picked === c.id;
         return (
@@ -43,7 +45,7 @@ export function PickOrder({ messageId, choices, lang }: { messageId: string; cho
               ) : (
                 <Icon name="check" className="size-4" />
               )}
-              {t(lang, "tonight.this_order")}
+              {t(lang, button)}
             </span>
           </button>
         );

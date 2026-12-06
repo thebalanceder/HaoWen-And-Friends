@@ -267,7 +267,8 @@ function ApproveCard({ item, lang }: { item: ApproveItem; lang: Lang }) {
 
 function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: string }) {
   const s = (k: StringKey) => t(lang, k);
-  const pick = item.reason === "ambiguous_order" && item.status === "needs_review" && item.candidates.length > 1;
+  const cancelAsk = item.reason === "cancel_request" && item.status === "needs_review" && item.candidates.length > 0;
+  const pick = cancelAsk || (item.reason === "ambiguous_order" && item.status === "needs_review" && item.candidates.length > 1);
   const paused = item.status === "ai_paused";
   return (
     <article
@@ -301,6 +302,7 @@ function LookCard({ item, lang, time }: { item: LookItem; lang: Lang; time: stri
         <PickOrder
           messageId={item.messageId}
           lang={lang}
+          {...(cancelAsk ? { legend: "tonight.cancel_legend", button: "tonight.accept_cancel" } as const : {})}
           choices={item.candidates.map((c) => ({
             id: c.id,
             summary: c.lines.map((l) => `${l.qty} × ${l.item}`).join(", "),
