@@ -36,12 +36,14 @@ export function fillText(template: string, vars: Partial<Record<string, string>>
 /** The shop's texts with defaults for anything the seller left empty, plus the shop name. */
 export async function shopTexts(db: Db, shopId: string): Promise<BotTexts & { shop: string; saved: Partial<BotTexts> }> {
   const row = (
-    await db.query<{ name: string; bot_texts: Partial<BotTexts> | null }>(
+    await db.query<{ name: string; bot_texts: Partial<BotTexts> | string | null }>(
       `select name, bot_texts from shops where id = $1`,
       [shopId],
     )
   ).rows[0];
-  const saved = row?.bot_texts ?? {};
+  // rows saved before run 7 hold a JSON string, not an object (N4): read both
+  const raw = row?.bot_texts;
+  const saved: Partial<BotTexts> = (typeof raw === "string" ? JSON.parse(raw) : raw) ?? {};
   const texts = Object.fromEntries(
     BOT_TEXT_KEYS.map((k) => [k, saved[k]?.trim() ? saved[k] : DEFAULT_BOT_TEXTS[k]]),
   ) as BotTexts;
@@ -50,7 +52,7 @@ export async function shopTexts(db: Db, shopId: string): Promise<BotTexts & { sh
 
 export async function saveShopTexts(db: Db, shopId: string, texts: Partial<BotTexts>): Promise<void> {
   const clean = Object.fromEntries(BOT_TEXT_KEYS.filter((k) => texts[k]?.trim()).map((k) => [k, texts[k]!.trim()]));
-  await db.query(`update shops set bot_texts = $2::jsonb where id = $1`, [shopId, JSON.stringify(clean)]);
+  await db.query(`update shops set bot_texts = $2::text::jsonb where id = $1`, [shopId, JSON.stringify(clean)]);
 }
 
 export type ShopBot = { shop_id: string; bot_token: string; bot_username: string; bot_name: string; webhook_secret: string };
