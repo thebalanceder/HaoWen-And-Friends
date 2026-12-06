@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  advanceOrder, loadTrack, nextTrack, noticeChannel, noticeText, saveFormEmails, sendNotice, trackOf, type NoticeDeps,
+  advanceOrder, loadTrack, nextTrack, noticeChannel, noticeText, pickupPlace, saveFormEmails, sendNotice, trackOf, type NoticeDeps,
 } from "@/lib/tracker";
 import { undo } from "@/lib/undo";
 
@@ -93,6 +93,20 @@ describe("notices", () => {
     expect(noticeText({ customer: "Aina", shop: "K", track: "preparing", url: "u" }, "ms")).toContain("Sedang disediakan");
   });
 
+  it("Ready for pickup is a collect reminder: items, total, where and when, unpaid amount, link; in the customer's language", () => {
+    const ready = { items: "2 × Karipap", total: 16, paid: false, place: "Taman Melati", pickup: "Sab, 5 Dis, 10:00 PG" };
+    expect(noticeText({ customer: "Aina", shop: "Dapur", track: "ready", url: "https://x/track/t", ready }, "ms")).toBe(
+      "Salam Aina, order anda dari Dapur dah siap! 2 × Karipap (RM16.00).\nAmbil di: Taman Melati, Sab, 5 Dis, 10:00 PG.\n" +
+      "Belum bayar: RM16.00.\nJejak: https://x/track/t");
+    const en = noticeText({ customer: "Aina", shop: "Dapur", track: "ready", url: "u", ready: { ...ready, paid: true, place: null } }, "en");
+    expect(en).toBe("Hi Aina, your order from Dapur is ready! 2 × Karipap (RM16.00).\nPick up at: Sab, 5 Dis, 10:00 PG.\nTrack: u");
+    // other steps keep the short notice
+    expect(noticeText({ customer: "Aina", shop: "Dapur", track: "preparing", url: "u", ready }, "en")).toContain("Being prepared");
+    expect(pickupPlace(["Halal", "Pickup: Taman Melati, Kajang", "COD"])).toBe("Taman Melati, Kajang");
+    expect(pickupPlace(["Ambil di rumah, Seksyen 7"])).toBe("rumah, Seksyen 7");
+    expect(pickupPlace(["Halal"])).toBeNull();
+  });
+
   it("Telegram customer: through the bot to their chat id", async () => {
     await db.query(`update customers set channel = 'telegram', channel_ref = '777' where id = $1`, [AINA]);
     const d = deps();
@@ -130,7 +144,13 @@ describe("notices", () => {
       await sendNotice(db, KUIH, AINA_ORDER, "Ready");
       await db.query(`insert into shop_bots (shop_id, bot_token, bot_username, bot_name, webhook_secret) values ($1, 'OWN', 'kuih_bot', 'Kuih', 's')`, [KUIH]);
       await sendNotice(db, KUIH, AINA_ORDER, "Ready");
+      // a customer who wrote to the shared bot is answered there, even after the seller connects their own bot
+      await db.query(`update customers set telegram_bot = 'shared' where id = $1`, [AINA]);
+      await sendNotice(db, KUIH, AINA_ORDER, "Ready");
+      await db.query(`update customers set telegram_bot = 'own' where id = $1`, [AINA]);
+      await sendNotice(db, KUIH, AINA_ORDER, "Ready");
       expect(f.mock.calls.map(([url]) => String(url))).toEqual([
+        "https://api.telegram.org/botSHARED/sendMessage", "https://api.telegram.org/botOWN/sendMessage",
         "https://api.telegram.org/botSHARED/sendMessage", "https://api.telegram.org/botOWN/sendMessage",
       ]);
     } finally {

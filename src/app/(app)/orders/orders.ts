@@ -2,6 +2,8 @@
 import type { Db, Query } from "@/lib/orders";
 import { ORDER_COUNTED } from "@/lib/plan";
 import type { Order } from "@/lib/schemas";
+import { textLang } from "@/lib/replies";
+import type { Lang } from "@/lib/strings";
 import { noticeChannel, trackOf, type NoticeChannel, type Stage, type Track } from "@/lib/tracker";
 import { b1Fixes, runFix, type FixResult, type OrderFixes } from "./fix";
 
@@ -25,13 +27,14 @@ export type OrderCard = {
   trackToken: string; // public /track/<token> for this order
   notice: NoticeChannel; // how a status notice reaches the customer
   phone: string | null;
+  lang: Lang; // the language the customer writes in (their recent messages), else the shop's: notices use it
 };
 
 type Row = {
   id: string; customer_id: string; display_name: string; pickup_at: string | Date | null; status: Order["status"];
   pay_status: Order["pay_status"]; changed: boolean; item_id: string; item: string; unit: string; qty: number;
   unit_price: string | number; counted: boolean; stage: Stage; track_token: string; channel: string;
-  phone: string | null; email: string | null;
+  phone: string | null; email: string | null; said: string | null; shop_lang: string;
 };
 
 /** jsonb read back as text-in-jsonb (live postgres.js writes) or as an object: always an object, or null. */
@@ -53,9 +56,11 @@ export async function loadOrderCards(
   if (opts.ids?.length === 0) return [];
   const { rows } = await q.query<Row>(`
     select o.id, o.customer_id, c.display_name, o.pickup_at, o.status, o.pay_status, o.changed, o.stage, o.track_token,
-           c.channel, c.phone, c.email, ${ORDER_COUNTED} as counted,
+           c.channel, c.phone, c.email, ${ORDER_COUNTED} as counted, s.language as shop_lang,
+           (select string_agg(m.text, ' ') from (select text from messages where customer_id = c.id and direction = 'in'
+             order by sent_at desc limit 5) m) as said,
            l.item_id, i.name as item, i.unit, l.qty, l.unit_price
-    from orders o join customers c on c.id = o.customer_id
+    from orders o join customers c on c.id = o.customer_id join shops s on s.id = o.shop_id
     left join order_lines l on l.order_id = o.id left join items i on i.id = l.item_id
     where o.shop_id = $1 and ($2::uuid[] is null or o.id = any($2::uuid[])) and ($3::text[] is null or o.status = any($3::text[]))
     order by o.pickup_at nulls last, o.created_at, o.id, i.name`, [shopId, opts.ids ?? null, opts.statuses ?? null]);
@@ -69,6 +74,7 @@ export async function loadOrderCards(
         status: r.status, payStatus: r.pay_status, changed: r.changed, total: 0, counted: r.counted, lines: [],
         track: trackOf(r.status, r.stage), trackToken: String(r.track_token),
         notice: noticeChannel(r), phone: r.phone,
+        lang: textLang(r.said ?? "") ?? (r.shop_lang === "en" ? "en" : "ms"),
       };
       out.set(r.id, o);
     }
@@ -135,20 +141,20 @@ function qtyChange(o: OrderCard, before: Record<string, unknown> | undefined, na
 }
 
 /** Orders page: live orders by pickup, then recently collected or cancelled ones. Each with its last change. */
-export async function loadOrders(q: Query, shopId: string, now = new Date()): Promise<{ shop: string; live: OrderView[]; closed: OrderView[] }> {
+export async function loadOrders(q: Query, shopId: string, now = new Date()): Promise<{ shop: string; facts: string[]; live: OrderView[]; closed: OrderView[] }> {
   const [live, closed, changes, undos, items, shop] = await Promise.all([
     loadOrderCards(q, shopId, { statuses: LIVE }),
     loadOrderCards(q, shopId, { statuses: ["done", "cancelled"] }),
     lastChanges(q, shopId),
     undoTargets(q, shopId),
     q.query<{ id: string; name: string }>(`select id, name from items where shop_id = $1`, [shopId]),
-    q.query<{ name: string }>(`select name from shops where id = $1`, [shopId]),
+    q.query<{ name: string; facts: string[] }>(`select name, facts from shops where id = $1`, [shopId]),
   ]);
   const names = new Map(items.rows.map((i) => [i.id, i.name]));
   const view = (o: OrderCard): OrderView =>
     ({ ...o, change: qtyChange(o, changes.get(o.id), names), undo: undos.get(o.id) ?? null });
   const recent = (o: OrderCard) => !o.pickupAt || Date.parse(o.pickupAt) > now.getTime() - CLOSED_FOR_MS;
-  return { shop: shop.rows[0]?.name ?? "", live: live.map(view), closed: closed.filter(recent).map(view) };
+  return { shop: shop.rows[0]?.name ?? "", facts: shop.rows[0]?.facts ?? [], live: live.map(view), closed: closed.filter(recent).map(view) };
 }
 
 /** Cancel or mark collected. Only a live order of this shop goes on to B1; anything else is refused here. */
