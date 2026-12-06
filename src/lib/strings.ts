@@ -241,7 +241,7 @@ const dict = {
   // try demo (U7)
   "demo.sample_data": { ms: "Data contoh", en: "Sample data" },
   "demo.back": { ms: "Laman utama", en: "Home" },
-  "demo.replay": { ms: "Main semula", en: "Replay" },
+  "demo.replay": { ms: "Mula semula", en: "Start over" },
   "demo.title": { ms: "Tempah sebagai pelanggan, lulus sebagai penjual", en: "Order as a customer, approve as the seller" },
   "demo.sub": {
     ms: "Hantar satu mesej. KedaiAgent buat tempahan, kira untung dan siapkan balasan untuk anda lulus.",
@@ -303,8 +303,8 @@ const dict = {
   "demo.mode_csv": { ms: "CSV (Google Form)", en: "CSV (Google Form)" },
   "demo.mode_csv_short": { ms: "CSV", en: "CSV" },
   "demo.how_whatsapp": {
-    ms: "Pelanggan chat di WhatsApp. Penjual tampal chat (atau eksport) dan AI baca setiap mesej.",
-    en: "Customers chat on WhatsApp. The seller pastes the chat (or an export) and the AI reads each message.",
+    ms: "Pelanggan chat di WhatsApp. Penjual tampal chat dan AI baca setiap mesej. Dalam app kedai, eksport chat atau tangkapan skrin pun boleh.",
+    en: "Customers chat on WhatsApp. The seller pastes the chat and the AI reads each message. In your shop app, a chat export or screenshot works too.",
   },
   "demo.how_telegram": {
     ms: "Pelanggan chat dengan bot kedai. Mesej terus masuk; balasan yang anda lulus dihantar balik melalui bot.",
@@ -322,6 +322,20 @@ const dict = {
   "demo.csv_sample": { ms: "Import respons contoh", en: "Import sample responses" },
   "demo.csv_upload": { ms: "Muat naik CSV anda", en: "Upload your CSV" },
   "demo.csv_done": { ms: "baris diimport", en: "rows imported" },
+  "demo.page_title": { ms: "Cuba demo", en: "Try demo" },
+  "demo.profit_cost_stock": { ms: "selepas kos barang", en: "after item cost" },
+  "demo.to_pack": { ms: "Untuk dibungkus", en: "To pack" },
+  "demo.edit": { ms: "Ubah", en: "Edit" },
+  "demo.save": { ms: "Simpan", en: "Save" },
+  "demo.cancel": { ms: "Batal", en: "Cancel" },
+  "demo.slip_title": { ms: "Semak slip bayaran", en: "Check a transfer slip" },
+  "demo.slip_hint": {
+    ms: "Hantar slip contoh untuk tempahan belum bayar terbaru. Ia disemak dengan pemadan slip yang sama seperti app.",
+    en: "Send a sample slip for the newest unpaid order. It goes through the same slip matcher as the app.",
+  },
+  "demo.slip_matched": { ms: "Slip jumlah betul", en: "Slip, right amount" },
+  "demo.slip_mismatch": { ms: "Slip jumlah lain", en: "Slip, different amount" },
+  "demo.slip_duplicate": { ms: "Slip sama sekali lagi", en: "Same slip again" },
 
   // /kit page (U0 design kit)
   "kit.title": { ms: "Kit UI", en: "UI kit" },

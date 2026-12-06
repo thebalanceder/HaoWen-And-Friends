@@ -11,8 +11,11 @@ import { LangToggle } from "@/components/LangToggle";
 import { Skeleton } from "@/components/Skeleton";
 import { StatCard } from "@/components/StatCard";
 import { StatusChip } from "@/components/StatusChip";
+import { result as slipResult } from "@/app/(app)/inbox/SlipUpload";
+import { reasonKey } from "@/app/(app)/tonight/reasons";
 import { demoSteps, detectAiBanner, formatApiError, SAMPLE_FORM_CSV, type AiBannerKind, type ApiErrorBody } from "@/lib/demo";
 import { parseCsv } from "@/lib/formCsv";
+import type { MatchResult } from "@/lib/payments";
 import type { Label, PlanResult } from "@/lib/schemas";
 import { t, type Lang, type StringKey } from "@/lib/strings";
 import "./demo.css";
@@ -98,7 +101,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const [shopId, setShopId] = useState<string>();
   const [shops, setShops] = useState<Shop[]>([]);
   const [state, setState] = useState<State>();
-  const [busy, setBusy] = useState<"start" | "load" | "send" | "paste" | "csv" | "reset" | "">("start");
+  const [busy, setBusy] = useState<"start" | "load" | "send" | "paste" | "csv" | "slip" | "reset" | "">("start");
   const [error, setError] = useState<Failure>();
   const [bannerOverride, setBannerOverride] = useState<AiBannerKind>(null);
   const [text, setText] = useState("");
@@ -114,6 +117,10 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   // id -> the text the visitor approved: a draft's text is rebuilt from the order, which a later change or cancel rewrites (#208)
   const [approved, setApproved] = useState<Map<string, string>>(new Map());
   const [discarded, setDiscarded] = useState<Set<string>>(new Set());
+  // Edit is local too: the edited text replaces the draft here and is what Approve "sends"
+  const [edited, setEdited] = useState<Map<string, string>>(new Map());
+  const [editing, setEditing] = useState<{ id: string; text: string }>();
+  const [slip, setSlip] = useState<MatchResult & { customer: string }>();
   const retry = useRef<() => void>(() => {});
 
   const load = useCallback(async (id: string) => setState(await call<State>(`/api/demo/state?shop=${id}`)), []);
@@ -194,16 +201,24 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
     setBannerOverride(detectAiBanner(res.results ?? []));
     await load(shopId);
   }, () => importCsv(csv));
+  const sendSlip = (kind: "matched" | "mismatch" | "duplicate") => shopId && run("slip", async () => {
+    setSlip(await call<MatchResult & { customer: string }>("/api/demo/slip", { shopId, kind }));
+    await load(shopId);
+  }, () => sendSlip(kind));
   const changeShop = (id: string) => {
     setShopId(id);
     setTg([]);
     setCsvCount(undefined);
+    setSlip(undefined);
   };
   const reset = () => run("reset", async () => {
     pick((await call<{ shops: Shop[] }>("/api/demo/reset")).shops, state?.shop.name);
     setBannerOverride(null);
     setApproved(new Map());
     setDiscarded(new Set());
+    setEdited(new Map());
+    setEditing(undefined);
+    setSlip(undefined);
     setToast("");
     setUnseen(0);
     setTg([]);
@@ -222,7 +237,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const drafts = phone.flatMap((m, i) => {
     if (m.direction !== "out" || m.status !== "draft" || discarded.has(m.id)) return [];
     const asked = phone.slice(0, i).reverse().find((x) => x.direction === "in" && x.channel === m.channel);
-    return [{ draft: m, asked }];
+    return [{ draft: edited.has(m.id) && !approved.has(m.id) ? { ...m, text: edited.get(m.id)! } : m, asked }];
   });
   const profit = useCountUp(plan?.profit ?? 0);
   const fresh = useFresh([...inbox.map((m) => m.id), ...drafts.map((d) => d.draft.id)]);
@@ -252,6 +267,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   useEffect(() => {
     chatEnd.current?.scrollTo({ top: chatEnd.current.scrollHeight });
   }, [lines, busy, mode]);
+  const stockShop = state?.shop.business_type === "sell_from_stock";
 
   return (
     <div className="min-h-dvh bg-text pb-10">
@@ -330,8 +346,8 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                 <button key={x.mode} type="button" aria-pressed={mode === x.mode} onClick={() => setMode(x.mode)}
                   className={`inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors duration-[120ms] ${mode === x.mode ? "bg-text text-canvas" : "text-muted hover:text-text"}`}>
                   <Icon name={x.icon} className="hidden size-4 shrink-0 sm:block" />
-                  {x.mode === "csv" && <span className="sm:hidden">{s("demo.mode_csv_short")}</span>}
-                  <span className={`truncate ${x.mode === "csv" ? "hidden sm:inline" : ""}`}>{s(`demo.mode_${x.mode}` as StringKey)}</span>
+                  {x.mode === "csv" && <span className="sm:hidden lg:inline">{s("demo.mode_csv_short")}</span>}
+                  <span className={`truncate ${x.mode === "csv" ? "hidden sm:inline lg:hidden" : ""}`}>{s(`demo.mode_${x.mode}` as StringKey)}</span>
                 </button>
               ))}
             </div>
@@ -385,7 +401,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                   )}
                   {phone.filter((m) => m.channel !== "telegram" && (m.direction === "in" || approved.has(m.id))).map((m) => (
                     <li key={m.id} className={`demo-in max-w-[85%] rounded-card px-3 py-2 ${m.direction === "in" ? "self-end rounded-br-sm bg-primary-soft" : "self-start rounded-bl-sm bg-surface"}`}>
-                      <p className="text-text">{m.text}</p>
+                      <p className="whitespace-pre-line text-text">{m.text}</p>
                       <p className="mt-1 text-right text-sm text-muted tabular-nums">{s("demo.simulated")} · {time(m.sent_at)}</p>
                     </li>
                   ))}
@@ -403,7 +419,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                   )}
                   {tgChat.map((m) => (
                     <li key={m.id} className={`demo-in max-w-[85%] rounded-card px-3 py-2 ${m.me ? "self-end rounded-br-sm bg-[#229ed9]/15" : "self-start rounded-bl-sm bg-surface"}`}>
-                      <p className="text-text">{m.text}</p>
+                      <p className="whitespace-pre-line text-text">{m.text}</p>
                       <p className="mt-1 text-right text-sm text-muted tabular-nums">{s("demo.simulated")} · {time(m.at)}</p>
                     </li>
                   ))}
@@ -504,10 +520,11 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
             <>
               <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
                 <StatCard hero label={s("demo.profit_tonight")} value={rm(profit)}
-                  comparison={`${s("demo.profit_cost")} ${rm(plan.cost)}`} />
+                  comparison={`${s(stockShop ? "demo.profit_cost_stock" : "demo.profit_cost")} ${rm(plan.cost)}`} />
                 <div className="grid gap-3">
                   <StatCard label={s("demo.revenue")} value={rm(plan.revenue)} />
-                  <StatCard label={s("demo.to_make")} value={plan.make.reduce((n, m) => n + m.qty, 0)} />
+                  <StatCard label={s(stockShop ? "demo.to_pack" : "demo.to_make")}
+                    value={stockShop ? plan.stock.reduce((n, x) => n + x.reserved, 0) : plan.make.reduce((n, m) => n + m.qty, 0)} />
                 </div>
               </div>
 
@@ -538,6 +555,9 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                                 <span className="ml-auto text-sm text-muted tabular-nums">{time(m.sent_at)}</span>
                               </div>
                               <p className="mt-1 truncate text-muted">{m.text}</p>
+                              {(m.status === "needs_review" || m.status === "ai_paused") && (
+                                <p className="mt-1 text-sm font-medium text-look">{s(reasonKey(m.status, m.ai_json?.reason ?? ""))}</p>
+                              )}
                             </div>
                           </li>
                         );
@@ -566,17 +586,36 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                       )}
                       <div className="grid gap-1">
                         <p className="text-sm font-semibold text-wait">{s("demo.draft_reply")}</p>
-                        <p className="rounded-card border border-primary/30 bg-primary-soft px-4 py-3">{draft.text}</p>
+                        {editing?.id === draft.id ? (
+                          <textarea aria-label={s("demo.draft_reply")} value={editing.text} rows={5} maxLength={1000}
+                            onChange={(e) => setEditing({ id: draft.id, text: e.target.value })}
+                            className="rounded-card border border-primary/50 bg-canvas px-4 py-3 text-base text-text" />
+                        ) : (
+                          <p className="whitespace-pre-line rounded-card border border-primary/30 bg-primary-soft px-4 py-3">{draft.text}</p>
+                        )}
                         <p className="text-sm text-muted">{s("demo.draft_note")}</p>
                       </div>
                       {approved.has(draft.id) ? (
                         <p role="status" className="flex items-center gap-2 font-semibold text-ok">
                           <Icon name="check" className="size-5" />{s("demo.approved")}
                         </p>
-                      ) : (
+                      ) : editing?.id === draft.id ? (
                         <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                          <Button onClick={() => setApproved((a) => new Map(a).set(draft.id, draft.text ?? ""))}>
+                          <Button disabled={!editing.text.trim()} onClick={() => {
+                            setEdited((m) => new Map(m).set(draft.id, editing.text.trim()));
+                            setEditing(undefined);
+                          }}>
+                            <Icon name="check" className="size-5" />{s("demo.save")}
+                          </Button>
+                          <Button variant="quiet" onClick={() => setEditing(undefined)}>{s("demo.cancel")}</Button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button className="col-span-2" onClick={() => setApproved((a) => new Map(a).set(draft.id, draft.text ?? ""))}>
                             <Icon name="check" className="size-5" />{s("demo.approve_send")}
+                          </Button>
+                          <Button variant="secondary" onClick={() => setEditing({ id: draft.id, text: draft.text ?? "" })}>
+                            {s("demo.edit")}
                           </Button>
                           <Button variant="quiet" onClick={() => setDiscarded((d) => new Set(d).add(draft.id))}>
                             <Icon name="x" className="size-5" />{s("demo.discard")}
@@ -586,6 +625,26 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
                     </article>
                   ))}
                 </div>
+              </div>
+
+              <div className="grid gap-3">
+                <h3 className="flex items-center gap-2 font-display text-xl font-semibold">
+                  <Icon name="money" className="size-5" />{s("demo.slip_title")}
+                </h3>
+                <p className="text-sm text-muted">{s("demo.slip_hint")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {(["matched", "mismatch", "duplicate"] as const).map((k) => (
+                    <Button key={k} variant="secondary" disabled={disabled} loading={busy === "slip"} onClick={() => sendSlip(k)}>
+                      {s(`demo.slip_${k}`)}
+                    </Button>
+                  ))}
+                </div>
+                {slip && (
+                  <p role="status" className="flex flex-wrap items-center gap-2 rounded-card border border-hairline bg-surface p-3">
+                    <span className="font-semibold">{slip.customer}</span>
+                    <span>{slipResult(slip, s)}</span>
+                  </p>
+                )}
               </div>
             </>
           )}

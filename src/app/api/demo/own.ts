@@ -6,10 +6,12 @@ export const fail = (status: number, error: string) => NextResponse.json({ error
 
 /** The visitor's own demo shop (RLS hides everyone else's), or null. A seller's real shop is refused, so the
  *  demo routes never write into it. serverDb bypasses RLS, so call this first. */
-export async function ownShop(shopId: unknown) {
+export async function ownShop(shopId: unknown, demoOnly = true) {
   if (typeof shopId !== "string" || !/^[0-9a-f-]{36}$/i.test(shopId)) return null;
   const db = await userDb();
-  const { data } = await db.from("shops").select("id, name").eq("id", shopId).eq("is_demo", true).maybeSingle();
+  const q = db.from("shops").select("id, name").eq("id", shopId);
+  // the app's own routes (slips, orders, simulator) pass false: the seller's real shop, still RLS-scoped to them
+  const { data } = await (demoOnly ? q.eq("is_demo", true) : q).maybeSingle();
   return data ? { db, shop: data as { id: string; name: string } } : null;
 }
 

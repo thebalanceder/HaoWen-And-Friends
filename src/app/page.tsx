@@ -25,8 +25,8 @@ const copy = {
     previewTonight: "Malam ini",
     previewBoxes: "kotak",
     previewProfit: "Untung malam ini",
-    previewSplit: "Jualan RM380 · Kos RM166",
-    enter: "Masuk",
+    previewSplit: "Jualan RM380 · Kos RM66",
+    enter: "Buka app",
     shopCta: "Buka dalam demo",
     howHeading: "Cara ia bantu waktu sibuk",
     steps: [
@@ -34,7 +34,7 @@ const copy = {
         kind: "label" as const,
         value: "order" as const,
         title: "Masuk mesej tanpa tukar cara kerja",
-        body: "Tampal chat WhatsApp, muat naik eksport chat, tangkapan skrin, atau sambung Telegram. Mesej pelanggan kekal dalam bahasa asal.",
+        body: "Tampal chat WhatsApp, sambung Telegram, atau import CSV Google Form. Dalam app kedai, eksport chat dan tangkapan skrin pun boleh. Mesej pelanggan kekal dalam bahasa asal.",
       },
       {
         kind: "label" as const,
@@ -56,14 +56,14 @@ const copy = {
         slug: "kuih-kak-ani",
         name: "Kuih Kak Ani",
         type: "Buat ikut tempahan",
-        body: "Kira jumlah kotak untuk dimasak, tolak stok pantri untuk senarai beli, dan beri amaran bila had Sabtu penuh.",
+        body: "Kira jumlah kotak untuk dimasak dan untung selepas kos bahan. Dalam app, ia juga buat senarai beli ikut stok pantri dan beri amaran bila had Sabtu penuh.",
         meta: "Masak dan Beli",
       },
       {
         slug: "bundle-ayu",
         name: "Bundle Ayu",
         type: "Jual stok sedia ada",
-        body: "Jejak stok ditempah dan baki mengikut saiz serta warna, dan senaraikan barang yang perlu ditambah stok.",
+        body: "Kira barang untuk dibungkus dan untung selepas kos barang. Dalam app, ia juga jejak baki stok mengikut saiz serta warna dan senaraikan barang untuk tambah stok.",
         meta: "Stok dan Tambah stok",
       },
     ],
@@ -84,7 +84,7 @@ const copy = {
     previewTonight: "Tonight",
     previewBoxes: "boxes",
     previewProfit: "Profit tonight",
-    previewSplit: "Sales RM380 · Cost RM166",
+    previewSplit: "Sales RM380 · Cost RM66",
     enter: "Open app",
     shopCta: "Open in demo",
     howHeading: "How a busy night stays sorted",
@@ -93,7 +93,7 @@ const copy = {
         kind: "label" as const,
         value: "order" as const,
         title: "Bring chats in without changing how you sell",
-        body: "Paste WhatsApp chats, upload a chat export, drop a screenshot, or connect Telegram. Customer messages stay in their own words.",
+        body: "Paste WhatsApp chats, connect Telegram, or import a Google Form CSV. In your shop app, a chat export or screenshot works too. Customer messages stay in their own words.",
       },
       {
         kind: "label" as const,
@@ -115,14 +115,14 @@ const copy = {
         slug: "kuih-kak-ani",
         name: "Kuih Kak Ani",
         type: "Made to order",
-        body: "Totals boxes to make tonight, subtracts your pantry to build the shopping list, and flags when Saturday capacity is full.",
+        body: "Totals boxes to make tonight and the profit after ingredient cost. In the app it also builds the shopping list from your pantry and flags when Saturday is full.",
         meta: "Make and Buy",
       },
       {
         slug: "bundle-ayu",
         name: "Bundle Ayu",
         type: "Sell from stock",
-        body: "Tracks reserved and remaining stock by size and colour, and flags low-stock items ready to restock.",
+        body: "Counts what to pack and the profit after item cost. In the app it also tracks stock left by size and colour and flags items to restock.",
         meta: "Stock and Restock",
       },
     ],
@@ -189,12 +189,13 @@ export default async function Home() {
             </article>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <StatCard hero label={c.previewProfit} value="RM214" comparison={c.previewSplit} />
+              <StatCard hero label={c.previewProfit} value="RM314" comparison={c.previewSplit} />
               <article className="grid content-start gap-2 rounded-card border border-hairline bg-surface p-5 shadow-raised">
                 <p className="text-sm font-medium text-muted">{c.previewTonight}</p>
                 {[
-                  ["Seri muka", 40],
-                  ["Kuih lapis", 18],
+                  // 25 × RM12 + 8 × RM10 = RM380, the seed menu prices
+                  ["Seri muka", 25],
+                  ["Kuih lapis", 8],
                 ].map(([item, n]) => (
                   <div key={item} className="flex items-baseline justify-between gap-3 border-t border-hairline pt-2 first-of-type:border-0">
                     <span className="font-semibold">{item}</span>
