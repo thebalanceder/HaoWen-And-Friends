@@ -13,6 +13,8 @@ import { day as shortDay, rm } from "../inbox/format";
 import { RetryButton } from "../inbox/RetryButton";
 import { currentShopId } from "../inbox/shop";
 import { planDate } from "../tonight/tonight";
+import { Reviews } from "@/components/Reviews";
+import { loadReviews } from "@/lib/reviews";
 import { loadAnalytics, loadOverview, type Analytics, type Overview } from "./stats";
 
 /** Stats labels live in strings.ts as stats.* keys. */
@@ -48,6 +50,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const data = view === "overview"
     ? await load(() => loadOverview(serverDb(), shopId, today))
     : await load(() => loadAnalytics(serverDb(), shopId, today, Number(view)));
+  const reviews = await load(() => loadReviews(serverDb(), shopId));
 
   return (
     <main className="mx-auto max-w-7xl px-4 pt-6 pb-10 sm:px-6 lg:px-10 lg:pt-10">
@@ -69,6 +72,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
       ) : (
         <AnalyticsView a={data as Analytics} lang={lang} />
       )}
+      {reviews ? <div className="mt-10"><Reviews r={reviews} lang={lang} /></div> : null}
       <p className="mt-8 text-sm text-muted">{s("simulator_note")}</p>
     </main>
   );

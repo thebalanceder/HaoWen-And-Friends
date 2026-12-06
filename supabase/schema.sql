@@ -227,6 +227,19 @@ create policy own on customers      for all using (is_shop_owner(shop_id)) with 
 create policy own on messages       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on orders         for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on payments       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
+
+-- Reviews: asked once per order after the Collected notice goes out through Telegram; stars null = not answered
+create table reviews (
+  order_id uuid primary key references orders(id) on delete cascade,
+  shop_id uuid not null references shops(id) on delete cascade,
+  customer_id uuid not null references customers(id) on delete cascade,
+  stars int check (stars between 1 and 5),
+  comment text,
+  asked_at timestamptz not null default now(),
+  answered_at timestamptz
+);
+alter table reviews enable row level security;
+create policy own on reviews for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on activity_log   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on chat_imports   for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));
 create policy own on ai_calls       for all using (is_shop_owner(shop_id)) with check (is_shop_owner(shop_id));

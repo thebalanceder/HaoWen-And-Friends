@@ -4,6 +4,7 @@
 import { sendEmail } from "./channels/email";
 import { shopSender } from "./channels/telegram";
 import { markDone } from "./orderActions";
+import { askReview } from "./reviews";
 import type { Db, Query } from "./orders";
 import { nextTrack, trackOf, type Stage, type Track } from "./track";
 import { noticeChannel } from "./track";
@@ -42,7 +43,7 @@ export async function advanceOrder(db: Db, shopId: string, orderId: string): Pro
 export type NoticeResult = { ok: true; via: "telegram" | "email" } | { ok: false; error: "email_off" | "refused" | "failed" };
 export type NoticeDeps = {
   /** The shop's Telegram sender: its own bot when connected, else the shared bot. */
-  telegram: (db: Db, shopId: string) => Promise<(chatId: string, text: string) => Promise<unknown>>;
+  telegram: (db: Db, shopId: string) => Promise<(chatId: string, text: string, extra?: { reply_markup?: unknown }) => Promise<unknown>>;
   email: (to: string, subject: string, text: string) => Promise<unknown>;
   emailReady: () => boolean;
 };
@@ -54,15 +55,18 @@ const realDeps: NoticeDeps = { telegram: shopSender, email: sendEmail, emailRead
 export async function sendNotice(q: Db, shopId: string, orderId: string, text: string, deps: NoticeDeps = realDeps): Promise<NoticeResult> {
   const body = text.trim();
   if (!UUID.test(orderId) || !body || body.length > 2000) return { ok: false, error: "refused" };
-  const c = (await q.query<{ channel: string; channel_ref: string | null; email: string | null; shop: string }>(`
-    select c.channel, c.channel_ref, c.email, s.name as shop
+  const c = (await q.query<{ channel: string; channel_ref: string | null; email: string | null; shop: string; status: string }>(`
+    select c.channel, c.channel_ref, c.email, s.name as shop, o.status
     from orders o join customers c on c.id = o.customer_id join shops s on s.id = o.shop_id
     where o.id = $1 and o.shop_id = $2`, [orderId, shopId])).rows[0];
   if (!c) return { ok: false, error: "refused" };
   const via = noticeChannel(c);
   try {
     if (via === "telegram" && c.channel_ref) {
-      await (await deps.telegram(q, shopId))(c.channel_ref, body);
+      const send = await deps.telegram(q, shopId);
+      await send(c.channel_ref, body);
+      // the Collected notice went out on the seller's tap: ask for a review once (never for that order again)
+      if (c.status === "done") await askReview(q, shopId, orderId, c.channel_ref, send).catch((e) => console.error("tracker: review ask failed", e));
       return { ok: true, via };
     }
     if (via === "email" && c.email) {

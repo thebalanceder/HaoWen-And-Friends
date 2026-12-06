@@ -7,6 +7,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { Icon } from "@/components/Icon";
 import { LANG_COOKIE, toLang } from "@/components/lang";
 import { loadDrafts } from "@/lib/replies";
+import { loadReviews } from "@/lib/reviews";
+import { Reviews } from "@/components/Reviews";
 import { serverDb } from "@/lib/serverDb";
 import { t, type StringKey } from "@/lib/strings";
 import { DraftReply } from "../../tonight/DraftReply";
@@ -26,13 +28,15 @@ async function load(customerId: string) {
   try {
     const shopId = await currentShopId();
     const db = serverDb();
-    const [[thread], view, drafts] = await Promise.all([loadInbox(db, shopId, customerId), loadInboxView(db, shopId), loadDrafts(db, shopId)]);
+    const [[thread], view, drafts, reviews] = await Promise.all([loadInbox(db, shopId, customerId), loadInboxView(db, shopId), loadDrafts(db, shopId),
+      loadReviews(db, shopId, customerId)]);
     if (!thread) return "missing" as const;
     return {
       shopId,
       thread,
       orders: view.rows.find((r) => r.id === customerId)?.orders ?? [],
       drafts: drafts.filter((d) => d.customerId === customerId),
+      reviews,
     };
   } catch (e) {
     console.error("inbox: thread load failed", e);
@@ -68,7 +72,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ custome
       </div>
     );
   }
-  const { shopId, thread, orders, drafts } = data;
+  const { shopId, thread, orders, drafts, reviews } = data;
 
   return (
     <div className="mx-auto grid max-w-180 gap-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -92,6 +96,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ custome
         )}
         <Card><SlipUpload lang={lang} shopId={shopId} customerId={customerId} /></Card>
       </section>
+      <Reviews r={reviews} lang={lang} quiet />
 
       {drafts.length > 0 ? (
         <section aria-labelledby="drafts" className="grid gap-3">
