@@ -35,11 +35,12 @@ const DAY_PARTS: [RegExp, string][] = [
 const CLOCK = /\b(pukul|pkl|jam)\s*\d|\b\d{1,2}(?:[:.]\d{2})?\s*(am|pm|pg|ptg)\b|\b\d{1,2}:\d{2}\b/i;
 
 /** The model copies the minutes of "now" into a pickup ("esok pagi" at 3:23 PM -> 7:23, #190). With no clock time in the
- *  message the minutes are :00, and a day-part word sets the hour (pagi 7, tengahari 12, petang 4, malam 8). */
+ *  message the minutes are :00, and a day-part word sets the hour (pagi 7, tengahari 12, petang 4, malam 8).
+ *  A day with no time at all ("cod esok") is date-only: 00:00 Malaysia time, which every display shows as the day alone. */
 export function tidyPickup(iso: string | null, text: string | null | undefined): string | null {
   if (!iso || !text || /\b\d{1,2}[:.]\d{2}\b/.test(text)) return iso;
   const my = new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString(); // Malaysia wall time, UTC+8 no DST
-  const part = CLOCK.test(text) ? undefined : DAY_PARTS.find(([re]) => re.test(text))?.[1];
+  const part = CLOCK.test(text) ? undefined : DAY_PARTS.find(([re]) => re.test(text))?.[1] ?? "00";
   return `${my.slice(0, 10)}T${part ?? my.slice(11, 13)}:00:00+08:00`;
 }
 
