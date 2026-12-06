@@ -40,6 +40,7 @@ const AINA = "d0000000-0000-4000-8000-000000000001";
 const AINA_SERI_MUKA = "f0000000-0000-4000-8000-000000000002"; // 2 × Seri muka @ 12
 const AINA_KARIPAP = "f0000000-0000-4000-8000-000000000003"; // 2 × Karipap @ 8 (cancelled in the seed)
 const CHLOE_BAHULU = "e0000000-0000-4000-8000-000000000015"; // seed: needs_review, unknown_item
+const CHLOE_RAYA = "e0000000-0000-4000-8000-000000000016"; // seed: a question, processed
 
 /** Aina has two open orders and says "tukar jadi 3": the change can't pick one. `asString` stores ai_json the way
  *  live postgres.js writes do today (a jsonb string, not an object). */
@@ -90,17 +91,24 @@ describe("Tonight: to approve", () => {
     select shop_id, customer_id, 'out', $4, $2, now(), $3, id from messages where id = $1`, [replyTo, text, status, channel]);
 
   it("lists drafts waiting on the seller with the message they answer; sent and discarded ones are not listed", async () => {
-    await draft(CHLOE_BAHULU, "Maaf, tiada bahulu. Nak seri muka?");
-    await draft(CHLOE_BAHULU, "old one", "discarded");
-    await draft("e0000000-0000-4000-8000-000000000016", "Ya, buka!", "sent");
+    await draft(CHLOE_RAYA, "Ya, buka!");
+    await draft(CHLOE_RAYA, "old one", "discarded");
+    await draft("e0000000-0000-4000-8000-000000000017", "Sama-sama", "sent");
     const { approve } = await loadTonight(db, KUIH, TOMORROW());
     expect(approve.map((a) => [a.customer, a.text, a.question, a.simulated])).toEqual([
-      ["Chloe", "Maaf, tiada bahulu. Nak seri muka?", "nak 2 kuih bahulu", false],
+      ["Chloe", "Ya, buka!", "kak hari raya nanti buka order tak? nak tempah banyak utk open house", false],
     ]);
   });
 
+  it("a draft answering a Needs-a-look message is left there, not listed again (U4)", async () => {
+    await draft(CHLOE_BAHULU, "Maaf, tiada bahulu. Nak seri muka?");
+    const { approve, look } = await loadTonight(db, KUIH, TOMORROW());
+    expect(approve).toEqual([]);
+    expect(look.map((l) => l.messageId)).toEqual([CHLOE_BAHULU]);
+  });
+
   it("simulator drafts are labelled", async () => {
-    await draft(CHLOE_BAHULU, "demo reply", "draft", "simulator");
+    await draft(CHLOE_RAYA, "demo reply", "draft", "simulator");
     const { approve } = await loadTonight(db, KUIH, TOMORROW());
     expect(approve.map((a) => a.simulated)).toEqual([true]);
   });

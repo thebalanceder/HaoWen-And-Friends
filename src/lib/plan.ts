@@ -18,6 +18,14 @@ export type PlanData = {
 export const ORDER_IN_REVIEW = `exists (select 1 from messages m where m.id = o.source_message_id and m.status = 'needs_review'
   and not exists (select 1 from messages r where r.reply_to = m.id and r.status = 'sent'))`;
 
+/** The one rule for an order that counts in money totals and order counts, on every page (U3): not cancelled, not
+ *  past the day's capacity (#192) and not waiting for the seller's review. `review` as in ORDER_IN_REVIEW. */
+export const isCounted = (o: { status: string; review?: boolean }): boolean =>
+  o.status !== "cancelled" && o.status !== "over_capacity" && !o.review;
+
+/** isCounted as SQL, orders aliased `o`. */
+export const ORDER_COUNTED = `(o.status not in ('cancelled', 'over_capacity') and not ${ORDER_IN_REVIEW})`;
+
 const DAY = 86_400_000;
 const sen = (rm: number) => Math.round(rm * 100); // money maths in whole sen
 const rm = (s: number) => s / 100;
@@ -39,7 +47,7 @@ function windowPlan(d: PlanData, date: string): Omit<PlanResult, "previous_profi
   });
   // #192: an order past the day's capacity isn't made until the seller sorts it out, so it is left out and counted apart
   const full = timed.filter((o) => o.status === "over_capacity");
-  const inWindow = timed.filter((o) => !o.review && o.status !== "over_capacity");
+  const inWindow = timed.filter(isCounted);
 
   const qty = new Map<string, number>();
   let revenue = 0;

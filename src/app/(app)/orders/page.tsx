@@ -20,7 +20,7 @@ import { byPickupDay, dayName, pickupTime, type DayGroup } from "./days";
 import { Notify } from "./Notify";
 import { OrderButtons } from "./OrderButtons";
 import { UndoButton } from "./UndoButton";
-import { loadOrders, type OrderView } from "./orders";
+import { loadOrders, splitTotal, type OrderView } from "./orders";
 
 export const metadata: Metadata = { title: "Orders · KedaiAgent" };
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const now = new Date();
   const counts = Object.fromEntries(STAGES.map((x) => [x, data?.live.filter((o) => o.track === x).length ?? 0])) as Record<Stage, number>;
   const days = data ? byPickupDay(stage ? data.live.filter((o) => o.track === stage) : data.live, now) : [];
-  const total = days.reduce((sum, d) => Math.round(sum * 100 + d.total * 100) / 100, 0);
+  const total = splitTotal(days.flatMap((d) => d.orders));
 
   return (
     <main className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
@@ -60,7 +60,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         subtitle={
           data?.live.length ? (
             <span className="tabular-nums">
-              {data.live.length} {s("orders.active")} · {rm(total)}
+              {data.live.length} {s("orders.active")} · {rm(total.counted)}
+              {total.held > 0 ? ` + ${rm(total.held)} ${s("word.not_confirmed")}` : null}
             </span>
           ) : (
             s("orders.subtitle")

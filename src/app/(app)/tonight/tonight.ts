@@ -3,7 +3,7 @@
 import { tomorrowMY } from "@/lib/demo";
 import type { Db, Query } from "@/lib/orders";
 import { buildPlan, ORDER_IN_REVIEW, type PlanData } from "@/lib/plan";
-import { loadDrafts, type Draft } from "@/lib/replies";
+import { loadDrafts, NEEDS_LOOK, type Draft } from "@/lib/replies";
 import { AiResult, type Channel, type PlanResult } from "@/lib/schemas";
 import { b1Fixes, runFix, type FixResult, type OrderFixes } from "../orders/fix";
 import { jsonObject, loadOrderCards, type OrderCard } from "../orders/orders";
@@ -62,10 +62,10 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string =>
  *  was cancelled or collected since drops out. */
 export async function loadLook(q: Query, shopId: string): Promise<LookItem[]> {
   const { rows } = await q.query<LookRow>(`
-    select m.id, m.customer_id, c.display_name, m.channel, m.text, m.sent_at, m.status, m.ai_json
-    from messages m join customers c on c.id = m.customer_id
-    where m.shop_id = $1 and m.direction = 'in' and m.status in ('needs_review', 'ai_paused')
-    order by m.sent_at desc, m.created_at desc`, [shopId]);
+    select d.id, d.customer_id, c.display_name, d.channel, d.text, d.sent_at, d.status, d.ai_json
+    from messages d join customers c on c.id = d.customer_id
+    where d.shop_id = $1 and ${NEEDS_LOOK}
+    order by d.sent_at desc, d.created_at desc`, [shopId]);
   const parsed = rows.map((r) => ({ r, j: jsonObject(r.ai_json) }));
   const ids = [...new Set(parsed.flatMap(({ j }) => strings(j?.candidate_order_ids)))];
   const cards = new Map((await loadOrderCards(q, shopId, { ids, statuses: LIVE })).map((o) => [o.id, o]));
@@ -102,8 +102,8 @@ export async function pickOrder(
 
 export type ApproveItem = Draft;
 
-/** Draft replies waiting on the seller's tap, oldest first (the longest wait on top), prices filled from the DB. */
-export const loadApprove = (q: Query, shopId: string): Promise<ApproveItem[]> => loadDrafts(q, shopId);
+/** Draft replies waiting on the seller's tap (DRAFT_WAITING), oldest first, prices filled from the DB. */
+export const loadApprove = (q: Query, shopId: string): Promise<ApproveItem[]> => loadDrafts(q, shopId, { waiting: true });
 
 export type Tonight = { date: string; plan: PlanResult; look: LookItem[]; approve: ApproveItem[] };
 

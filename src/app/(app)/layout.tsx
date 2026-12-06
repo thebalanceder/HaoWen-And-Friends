@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/AppTabBar";
 import { LANG_COOKIE, toLang } from "@/components/lang";
+import { DRAFT_WAITING, NEEDS_LOOK } from "@/lib/replies";
 import { ShopStatus } from "@/lib/schemas";
 import { serverDb } from "@/lib/serverDb";
 import { currentShopId } from "./inbox/shop";
@@ -15,8 +16,8 @@ async function loadShell(): Promise<ShellData | null> {
     const { rows } = await serverDb().query<{ name: string | null; status: string | null; drafts: string; look: string }>(
       `select (select name from shops where id = $1) as name,
          (select status from shops where id = $1) as status,
-         (select count(*) from messages where shop_id = $1 and direction = 'out' and status = 'draft' and channel <> 'simulator') as drafts,
-         (select count(*) from messages where shop_id = $1 and direction = 'in' and status in ('needs_review', 'ai_paused') and channel <> 'simulator') as look`,
+         (select count(*) from messages d where d.shop_id = $1 and ${DRAFT_WAITING} and d.channel <> 'simulator') as drafts,
+         (select count(*) from messages d where d.shop_id = $1 and ${NEEDS_LOOK} and d.channel <> 'simulator') as look`,
       [shopId],
     );
     const r = rows[0];
