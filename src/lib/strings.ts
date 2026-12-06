@@ -6,6 +6,8 @@ const dict = {
   // tabs
   "tab.tonight": { ms: "Malam ini", en: "Tonight" },
   "tab.inbox": { ms: "Peti masuk", en: "Inbox" },
+  "tab.badge.tonight": { ms: "draf tunggu kelulusan", en: "drafts to approve" },
+  "tab.badge.inbox": { ms: "mesej perlu semak", en: "messages need a look" },
   "tab.orders": { ms: "Tempahan", en: "Orders" },
   "tab.shop": { ms: "Kedai", en: "Shop" },
   "tab.stats": { ms: "Statistik", en: "Stats" },
@@ -410,7 +412,7 @@ const dict = {
   "chip.questions": { ms: "Soalan", en: "Questions" },
   "chip.cancel": { ms: "Batal", en: "Cancels" },
   "chip.complaint": { ms: "Aduan", en: "Complaints" },
-  "inbox.waiting": { ms: "menunggu anda", en: "waiting on you" },
+  "inbox.waiting": { ms: "perlu dibalas atau disemak", en: "need a reply or a look" },
   "inbox.all_clear": { ms: "tiada yang menunggu", en: "nothing waiting" },
   "inbox.pick": { ms: "Pilih pelanggan", en: "Pick a customer" },
   "inbox.pick_why": { ms: "Mesej, tempahan dan draf balasan mereka muncul di sini.", en: "Their messages, orders and reply drafts show here." },

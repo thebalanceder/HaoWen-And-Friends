@@ -4,13 +4,18 @@ import { Icon, type IconName } from "./Icon";
 
 export type Tab = "tonight" | "inbox" | "orders" | "shop" | "stats";
 
-export const tabs: { id: Tab; href: string; icon: IconName; label: StringKey }[] = [
-  { id: "tonight", href: "/tonight", icon: "moon", label: "tab.tonight" },
-  { id: "inbox", href: "/inbox", icon: "inbox", label: "tab.inbox" },
+/** `badge`: what the tab's count counts, read out and shown on hover (U5b: Tonight counts drafts, Inbox Needs a look). */
+export const tabs: { id: Tab; href: string; icon: IconName; label: StringKey; badge?: StringKey }[] = [
+  { id: "tonight", href: "/tonight", icon: "moon", label: "tab.tonight", badge: "tab.badge.tonight" },
+  { id: "inbox", href: "/inbox", icon: "inbox", label: "tab.inbox", badge: "tab.badge.inbox" },
   { id: "orders", href: "/orders", icon: "list", label: "tab.orders" },
   { id: "shop", href: "/shop", icon: "shop", label: "tab.shop" },
   { id: "stats", href: "/stats", icon: "chart", label: "tab.stats" },
 ];
+
+/** "3 messages need a look": the badge's hover text. */
+export const badgeText = (lang: Lang, tab: (typeof tabs)[number], n: number) =>
+  tab.badge ? `${n} ${t(lang, tab.badge)}` : String(n);
 
 type Props = { current: Tab | null; lang: Lang; badges?: Partial<Record<Tab, number>> };
 
@@ -39,8 +44,12 @@ export function TabBar({ current, lang, badges = {} }: Props) {
                 <Icon name={tab.icon} className="size-6" />
                 {t(lang, tab.label)}
                 {badge ? (
-                  <span className="absolute left-[calc(50%+6px)] top-1 min-w-5 rounded-full bg-wait px-1 text-center text-xs leading-5 font-bold text-canvas tabular-nums">
+                  <span
+                    title={badgeText(lang, tab, badge)}
+                    className="absolute left-[calc(50%+6px)] top-1 min-w-5 rounded-full bg-wait px-1 text-center text-xs leading-5 font-bold text-canvas tabular-nums"
+                  >
                     {badge}
+                    <span className="sr-only">{badgeText(lang, tab, badge).slice(String(badge).length)}</span>
                   </span>
                 ) : null}
               </Link>

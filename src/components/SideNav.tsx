@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { t, type Lang } from "@/lib/strings";
 import { Icon } from "./Icon";
-import { tabs, type Tab } from "./TabBar";
+import { badgeText, tabs, type Tab } from "./TabBar";
 
 type Props = {
   variant: "rail" | "sidebar";
@@ -45,10 +45,10 @@ export function SideNav({ variant, current, lang, badges = {}, header }: Props) 
                   }`}
                 >
                   <Icon name={tab.icon} className="size-5" />
-                  {rail && badge ? <Badge n={badge} className="absolute -top-1 right-1" /> : null}
+                  {rail && badge ? <Badge n={badge} label={badgeText(lang, tab, badge)} className="absolute -top-1 right-1" /> : null}
                 </span>
                 {t(lang, tab.label)}
-                {!rail && badge ? <Badge n={badge} className="ml-auto" /> : null}
+                {!rail && badge ? <Badge n={badge} label={badgeText(lang, tab, badge)} className="ml-auto" /> : null}
               </Link>
             </li>
           );
@@ -58,10 +58,11 @@ export function SideNav({ variant, current, lang, badges = {}, header }: Props) 
   );
 }
 
-function Badge({ n, className }: { n: number; className: string }) {
+function Badge({ n, label, className }: { n: number; label: string; className: string }) {
   return (
-    <span className={`min-w-5 rounded-full bg-wait px-1.5 text-center text-xs leading-5 font-bold text-canvas tabular-nums ${className}`}>
+    <span title={label} className={`min-w-5 rounded-full bg-wait px-1.5 text-center text-xs leading-5 font-bold text-canvas tabular-nums ${className}`}>
       {n}
+      <span className="sr-only">{label.slice(String(n).length)}</span>
     </span>
   );
 }
