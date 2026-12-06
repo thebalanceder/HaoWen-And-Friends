@@ -51,7 +51,7 @@ const QUESTIONS: Record<"ms" | "en", Record<SetupStep, { q: string; chips: strin
     items: { q: 'What do you sell? Send items and prices, e.g. "Karipap RM8 per box", or snap your price list.', chips: [] },
     lead_time: { q: "How many days' notice do you need before an order? (0 = same day)", chips: ["Same day", "1 day", "2 days"] },
     tone: {
-      q: "Send up to 3 replies you usually give customers on WhatsApp, one per line, so drafts sound like you. Or tap Skip.",
+      q: "Send a reply you usually give customers on WhatsApp, one per message (up to 3), so drafts sound like you. Or tap Skip.",
       chips: ["Skip"],
     },
     done: { q: "All set! Check your shop card and tap Save shop.", chips: [] },
@@ -65,7 +65,7 @@ const QUESTIONS: Record<"ms" | "en", Record<SetupStep, { q: string; chips: strin
     items: { q: 'Apa yang anda jual? Hantar item dan harga, cth. "Karipap RM8 sekotak", atau ambil gambar senarai harga.', chips: [] },
     lead_time: { q: "Berapa hari awal pelanggan perlu tempah? (0 = hari yang sama)", chips: ["Hari yang sama", "1 hari", "2 hari"] },
     tone: {
-      q: "Hantar sehingga 3 balasan biasa anda kepada pelanggan di WhatsApp, satu setiap baris, supaya draf berbunyi seperti anda. Atau tekan Langkau.",
+      q: "Hantar satu balasan biasa anda kepada pelanggan di WhatsApp, satu setiap mesej (sehingga 3), supaya draf berbunyi seperti anda. Atau tekan Langkau.",
       chips: ["Langkau"],
     },
     done: { q: "Siap! Semak kad kedai dan tekan Simpan kedai.", chips: [] },
@@ -247,7 +247,8 @@ export async function runSetupTurn(
   const lang = input.draft.language;
   const prevAsked = input.asked ?? [];
   const step = nextSetupStep(input.draft, prevAsked); // the question the seller is answering
-  const asked = step === "lead_time" || step === "tone" ? [...prevAsked, step] : prevAsked;
+  // tone stays open until 3 samples or Skip: the chat box sends one line per message
+  const asked = step === "lead_time" || (step === "tone" && SKIP.test(input.message.trim())) ? [...prevAsked, step] : prevAsked;
   const prompt = buildSetupPrompt({
     message: input.message,
     hasImage: Boolean(input.image),

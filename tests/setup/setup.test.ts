@@ -208,6 +208,9 @@ describe("runSetupTurn (pure, writes nothing to DB)", () => {
 
     r = await turn("Boleh kak, nanti saya hantar" + String.fromCharCode(10) + "Ok siap esok ya");
     expect(draft.tone_examples).toEqual(["Boleh kak, nanti saya hantar", "Ok siap esok ya"]);
+    expect(r.reply).toContain("WhatsApp"); // still asks until 3 samples or Skip
+    r = await turn("Skip");
+    expect(draft.tone_examples).toHaveLength(2);
     expect(r.reply).toContain("Save shop");
     expect(r.ready).toBe(true);
   });
