@@ -246,6 +246,12 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
   const tgChat = [...tg, ...phone.filter((m) => m.channel === "telegram" && approved.has(m.id))
     .map((m) => ({ id: m.id, me: false, text: m.text, at: m.sent_at }))].sort((a, b) => a.at.localeCompare(b.at));
   const csvRows = parseCsv(SAMPLE_FORM_CSV[state?.shop.name ?? ""] ?? "");
+  const chatEnd = useRef<HTMLOListElement>(null);
+  const lines = mode === "telegram" ? tgChat.length : phone.length;
+  // keep the newest message in view, as a chat app does
+  useEffect(() => {
+    chatEnd.current?.scrollTo({ top: chatEnd.current.scrollHeight });
+  }, [lines, busy, mode]);
 
   return (
     <div className="min-h-dvh bg-text pb-10">
@@ -368,7 +374,7 @@ export function Demo({ lang, shop }: { lang: Lang; shop?: string }) {
               )}
             </div>
           ) : (
-            <ol className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
+            <ol ref={chatEnd} className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
               {state && (
                 <li className="self-center rounded-full bg-surface px-3 py-0.5 text-sm text-muted">{s("demo.today")}</li>
               )}

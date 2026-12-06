@@ -1,4 +1,4 @@
-// Shop settings labels. The page follows the shop's own language setting, not the UI cookie.
+// Shop settings labels. The page follows the BM/EN toggle (lang cookie), like the rest of the app.
 export const COPY = {
   ms: {
     title: "Tetapan Kedai",

@@ -2,7 +2,7 @@
 // change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
 import { applyCapacity, recheckDay } from "./capacity";
 import { offer, suggestItems } from "./suggest";
-import { stripSummary } from "./replies";
+import { orderOf, stripSummary } from "./replies";
 import { ShopStatus, type AiResult, type NormalizedMessage } from "./schemas";
 
 /** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
@@ -58,7 +58,7 @@ export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
 export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
   return (await q.query<OpenOrder>(`
     select o.id, to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as day,
-           to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI') as time, o.status, o.pay_status,
+           nullif(to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI'), '00:00') as time, o.status, o.pay_status,
            coalesce((select json_agg(json_build_object('item_id', l.item_id, 'qty', l.qty)) from order_lines l where l.order_id = o.id), '[]') as lines
     from orders o where o.shop_id = $1 and o.customer_id = $2 and o.${LIVE} order by o.created_at`,
     [shopId, customerId])).rows;
@@ -84,7 +84,7 @@ export async function statusReply(q: Query, shopId: string, customerId: string):
   const names = new Map((await loadItems(q, shopId)).map((i) => [i.id, i.name]));
   return orders.map((o) => {
     const what = o.lines.map((l) => `${names.get(l.item_id) ?? "item"} x${l.qty}`).join(", ");
-    const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day} ${o.time}` : "hari belum ditetapkan / day not set";
+    const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day}${o.time ? ` ${o.time}` : ""}` : "hari belum ditetapkan / day not set";
     return `Order ${what}, ambil ${when}: ${STATUS[o.status] ?? o.status}, ${PAY[o.pay_status] ?? o.pay_status}.`;
   }).join("\n");
 }
@@ -288,6 +288,25 @@ const addDraft = (q: Query, messageId: string, text: string) => q.query(`
   insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
   select shop_id, customer_id, 'out', channel, $2, now(), 'draft', id from messages where id = $1`, [messageId, text]);
 
+const shopLang = async (q: Query, shopId: string) =>
+  (await q.query<{ language: string }>(`select language from shops where id = $1`, [shopId])).rows[0]?.language === "en" ? "en" : "ms";
+
+/** A change or cancel makes the customer's waiting drafts about that order stale (B2): close them, never rewrite them. */
+async function supersedeDrafts(q: Query, shopId: string, customerId: string, orderId: string) {
+  const { rows } = await q.query<{ id: string; reply_to: string; label: string | null; created_at: string }>(`
+    select d.id, m.id as reply_to, m.label, d.created_at::text as created_at
+    from messages d join messages m on m.id = d.reply_to
+    where d.shop_id = $1 and d.customer_id = $2 and d.direction = 'out' and d.status = 'draft' and m.label in ('order', 'change')`,
+  [shopId, customerId]);
+  for (const r of rows) {
+    if (await orderOf(q, shopId, { id: r.reply_to, label: r.label, customer_id: customerId }, r.created_at) !== orderId) continue;
+    await q.query(`update messages set status = 'discarded' where id = $1`, [r.id]);
+    await q.query(`insert into activity_log (shop_id, actor, kind, entity, entity_id, before, after)
+      values ($1, 'ai', 'reply_superseded', 'messages', $2, '{"status":"draft"}', $3::text::jsonb)`,
+    [shopId, r.id, JSON.stringify({ status: "discarded", order_id: orderId })]);
+  }
+}
+
 /** SQL for an order + lines snapshot; `p` is the placeholder holding the order id. */
 const SNAPSHOT = (p: string) => `(select to_jsonb(o) || jsonb_build_object('lines',
   coalesce((select jsonb_agg(to_jsonb(l) order by l.item_id) from order_lines l where l.order_id = o.id), '[]'))
@@ -403,8 +422,12 @@ export async function applyAi(
     // repeat customer: the confirmation may add one "nak tambah X?" line
     const repeat = (await q.query(`select 1 from orders where customer_id = $1 and id <> $2 and status <> 'cancelled' limit 1`,
       [customerId, id])).rows.length;
-    const [add] = repeat && ai.draft ? await suggestItems(q, shopId, customerId, [...want.keys()], ai.pickup) : [];
-    return add ? { ...done(id), draft: `${ai.draft}\nNak tambah ${add.name} (RM${add.price.toFixed(2)})? / Add ${add.name}?` } : done(id);
+    // never offer what the customer already has in a live order (U2); one language, the shop's
+    const has = (await q.query<{ item_id: string }>(`select distinct l.item_id from order_lines l join orders o on o.id = l.order_id
+      where o.customer_id = $1 and o.status in ('open', 'over_capacity')`, [customerId])).rows.map((r) => r.item_id);
+    const [add] = repeat && ai.draft ? await suggestItems(q, shopId, customerId, has, ai.pickup) : [];
+    const more = add && `${(await shopLang(q, shopId)) === "en" ? "Add" : "Nak tambah"} ${add.name} (RM${add.price.toFixed(2)})?`;
+    return more ? { ...done(id), draft: `${ai.draft}\n${more}` } : done(id);
   }
 
   // change / cancel: find the target order deterministically
@@ -423,6 +446,13 @@ export async function applyAi(
   const before = await snapshot(q, t.id);
   const holds = await held(q, t.id);
   const ask = (reason: string) => review(reason, { candidate_order_ids: [t.id] });
+  // a cancel's draft says plainly what was cancelled, in the shop's language (B2)
+  const cancelled = async (ids: string[]): Promise<Outcome> => {
+    await supersedeDrafts(q, shopId, customerId, t.id);
+    const names = items.filter((i) => ids.includes(i.id)).map((i) => i.name).join(", ");
+    return { ...done(t.id), draft: (await shopLang(q, shopId)) === "en"
+      ? `OK, your order for ${names} is cancelled.` : `Baik, order ${names} dah dibatalkan ye.` };
+  };
 
   // "cancel order lapis tadi": a named item drops only that item (#208); the whole order goes when nothing else is in it
   const namedIds = lines.length ? lines.map((l) => l.item.id) : hintItem ? [hintItem.id] : [];
@@ -431,7 +461,7 @@ export async function applyAi(
     await moveStock(q, t.id, holds); // releases its reserved stock
     await recheckDay(q, t.id);
     await log(q, shopId, "order_cancelled", t.id, before);
-    return done(t.id);
+    return cancelled(target.lines.map((l) => l.item_id));
   }
 
   const op = ai.label === "cancel" ? "remove_item" : ai.change?.op;
@@ -469,5 +499,7 @@ export async function applyAi(
   const cap = await applyCapacity(q, t.id);
   await recheckDay(q, t.id); // a reduce frees room for the day's waiting orders
   await log(q, shopId, "order_changed", t.id, before);
+  if (ai.label === "cancel") return cancelled(namedIds);
+  await supersedeDrafts(q, shopId, customerId, t.id);
   return full(done(t.id), cap);
 }

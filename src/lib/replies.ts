@@ -51,7 +51,7 @@ export function pickupText(iso: string, lang: Lang): string {
   const opts = { timeZone: "Asia/Kuala_Lumpur" } as const;
   const date = d.toLocaleDateString(WORDS[lang].locale, { ...opts, weekday: "short", day: "numeric", month: "short" });
   const time = d.toLocaleTimeString(WORDS[lang].locale, { ...opts, hour: "numeric", minute: "2-digit" });
-  return `${date}, ${time}`;
+  return d.toLocaleTimeString("en-GB", opts).startsWith("00:00") ? date : `${date}, ${time}`; // 00:00 = day only (tidyPickup)
 }
 
 /** "2 × Seri muka (kotak) = RM24.00" per line, then "Jumlah RM24.00 · Ambil Sab, 5 Dis, 10:00 PG". */
@@ -76,7 +76,7 @@ const SUMMARY_LINE = /^\s*(?:\d+\s*[×x]\s*.+=\s*RM\s*[\d.,]+|(?:Jumlah|Total)\s
 export const stripSummary = (text: string) => text.split("\n").filter((l) => !SUMMARY_LINE.test(l)).join("\n").trim();
 
 /** The order a reply is about: the one its message created, or the one its change was made to. */
-async function orderOf(q: Query, shopId: string, m: { id: string; label: string | null; customer_id: string }, draftAt: string) {
+export async function orderOf(q: Query, shopId: string, m: { id: string; label: string | null; customer_id: string }, draftAt: string) {
   if (m.label === "order")
     return (await q.query<{ id: string }>(`select id from orders where source_message_id = $1 and shop_id = $2`, [m.id, shopId])).rows[0]?.id ?? null;
   if (m.label === "change") // shortcut: the customer's latest change logged by the time the draft was written
@@ -86,6 +86,9 @@ async function orderOf(q: Query, shopId: string, m: { id: string; label: string 
       order by a.created_at desc, a.id desc limit 1`, [m.customer_id, draftAt, shopId])).rows[0]?.id ?? null;
   return null;
 }
+
+/** The "nak tambah X?" line orders.ts adds to a repeat customer's confirmation (older drafts end in "/ Add X?"). */
+const UPSELL = /^(?:Nak tambah|Add) .+ \(RM\d+(?:\.\d+)?\)\?/;
 
 const ASKS_PRICE = /(^|[^\p{L}])(harga|berapa|brp|price|how much|rm)([^\p{L}]|$)/iu;
 
@@ -125,7 +128,10 @@ export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
       const orderId = await orderOf(q, shopId, { id: r.reply_to, label: r.label, customer_id: r.customer_id }, r.created_at);
       const summary = orderId ? await orderSummary(q, orderId, lang) : null;
       const extra = summary ?? (r.label === "question" && r.question ? priceLines(r.question, items, text) : null);
-      if (extra) text = [summary ? stripSummary(text) : text, extra].filter(Boolean).join("\n"); // the DB summary once
+      // the DB summary once, right after the reply; an upsell line goes after the order (U2)
+      const body = (summary ? stripSummary(text) : text).split("\n");
+      const up = summary ? body.filter((l) => UPSELL.test(l)) : [];
+      if (extra) text = [body.filter((l) => !up.includes(l)).join("\n"), extra, ...up].filter(Boolean).join("\n");
     }
     return {
       id: r.id, customerId: r.customer_id, customer: r.display_name, phone: r.phone, text, question: r.question,
