@@ -9,7 +9,7 @@ import {
   connectShopBot, DEFAULT_BOT_TEXTS, disconnectShopBot, fillText, saveShopTexts, shopBot, shopTexts,
 } from "@/lib/channels/shopBot";
 import {
-  handleTelegramUpdate, menuText, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
+  handleTelegramUpdate, MENU_KEYBOARD, menuText, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
 } from "@/lib/channels/telegram";
 import { findBotToken } from "@/lib/channels/botToken";
 import type { ProcessResult } from "@/lib/schemas";
@@ -192,16 +192,23 @@ describe("per-shop Telegram bots", () => {
   it("menu lists only available items with DB prices, on welcome and when the customer types menu", async () => {
     await db.query(`update items set active = false where name = 'Karipap'`);
     await db.query(`update items set stock_qty = 0 where name = 'Seluar jeans'`);
-    expect(await menuText(db, SHOP, "Menu:")).toBe("Menu:\n• Kuih lapis — RM10.00 / kotak\n• Seri muka — RM12.00 / kotak");
+    expect(await menuText(db, SHOP, "Menu:")).toBe("Menu:\n• Kuih lapis: RM10.00 / kotak\n• Seri muka: RM12.00 / kotak\n\n" +
+      "Taip pesanan, cth: 2 Kuih lapis esok 10 pagi / Type your order, e.g. 2 Kuih lapis tomorrow 10am");
     expect(await menuText(db, SHOP2, "M")).not.toContain("jeans");
 
     const send = vi.fn().mockResolvedValue({ ok: true });
     const process = vi.fn();
     await handleTelegramUpdate(SHOP, at(1, "/start"), db, { send, process });
     await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send, process });
-    expect(send).toHaveBeenLastCalledWith("777001", expect.stringMatching(/Aina[\s\S]*Seri muka — RM12\.00/));
+    expect(send).toHaveBeenLastCalledWith("777001", expect.stringMatching(/Aina[\s\S]*Seri muka: RM12\.00/), MENU_KEYBOARD);
     expect(await handleTelegramUpdate(SHOP, at(3, " Menu "), db, { send, process })).toMatchObject({ kind: "menu" });
-    expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("• Kuih lapis — RM10.00 / kotak"));
+    expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("• Kuih lapis: RM10.00 / kotak"), MENU_KEYBOARD);
+    for (const [i, word] of ["/menu", "harga?", "Price", "/menu@KedaiBot"].entries())
+      expect(await handleTelegramUpdate(SHOP, at(10 + i, word), db, { send, process })).toMatchObject({ kind: "menu" });
+    expect(process).not.toHaveBeenCalled();
+    // a question that only mentions the price is an order message for the AI, not the menu
+    await handleTelegramUpdate(SHOP, at(20, "harga karipap berapa"), db, { send, process: vi.fn().mockResolvedValue({ ...processed, order_id: null }) });
+    expect(send).toHaveBeenCalledTimes(7);
     expect(process).not.toHaveBeenCalled();
   });
 
@@ -252,7 +259,7 @@ describe("per-shop Telegram bots", () => {
     await handleTelegramUpdate(SHOP, at(1, "/start"), db, { send });
     expect(send).toHaveBeenLastCalledWith("777001", `Salam dari ${shop}! Nama?`);
     await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send });
-    expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("Thanks, Aina!")); // default welcome
+    expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("Thanks, Aina!"), MENU_KEYBOARD); // default welcome
     await handleTelegramUpdate(SHOP, at(3, "nak"), db, { send, process: vi.fn().mockResolvedValue(processed) });
     expect(send).toHaveBeenLastCalledWith("777001", "OK Aina, RM28.00");
   });

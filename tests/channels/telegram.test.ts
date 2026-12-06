@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  approveReply, cleanName, handleTelegramUpdate, hasSecret, receiveTelegramUpdate, sendApprovedReply, sendTelegram,
+  approveReply, cleanName, handleTelegramUpdate, hasSecret, MENU_KEYBOARD, receiveTelegramUpdate, sendApprovedReply, sendTelegram,
   startCode,
   TelegramUpdate,
 } from "@/lib/channels/telegram";
@@ -78,7 +78,7 @@ describe("P20 Telegram", () => {
     await handleTelegramUpdate(SHOP, update("start"), db, { send, process });
     const out = await handleTelegramUpdate(SHOP, update("nameMessage"), db, { send, process });
     expect(out).toMatchObject({ kind: "named", name: "Aina" });
-    expect(send).toHaveBeenLastCalledWith(CHAT, expect.stringContaining("Aina"));
+    expect(send).toHaveBeenLastCalledWith(CHAT, expect.stringContaining("Aina"), MENU_KEYBOARD);
     expect(process).not.toHaveBeenCalled();
     expect(await one(`select display_name from customers where channel_ref = $1`, [CHAT])).toEqual({ display_name: "Aina" });
   });
