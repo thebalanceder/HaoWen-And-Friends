@@ -1,6 +1,7 @@
 // Per-shop Telegram bots: connect/disconnect (getMe, setWebhook, deleteWebhook), the per-shop webhook route
 // (secret check, every chat goes to that shop, replies through its token), the shared bot's bare /start fix,
 // the menu, the order-received auto reply and the seller's bot texts. Telegram is mocked; DB is PGlite.
+import { pickupText } from "@/lib/replies";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -209,7 +210,7 @@ describe("per-shop Telegram bots", () => {
     expect(reply).toContain("• 2 x Kuih lapis — RM20.00");
     expect(reply).toContain("RM28.00");
     // the seed picks up tomorrow 10:00 Malaysia time, so the date moves with the clock
-    expect(reply).toContain(`${new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10).split("-").reverse().join("/")} 10:00`);
+    expect(reply).toContain(pickupText(`${new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10)}T10:00:00+08:00`, "ms")); // as drafts write it
     expect(reply).toMatch(/confirm/);
     // The seller's confirmation still waits for Approve: the auto reply is not a draft or a sent message.
     expect(await one(`select count(*)::int as n from messages where text = $1`, [reply])).toEqual({ n: 0 });

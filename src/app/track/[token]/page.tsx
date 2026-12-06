@@ -1,5 +1,5 @@
 // Public order tracking: /track/<order token> shows that order, /track/<customer token> that customer's recent orders.
-// No login. Reads only what loadTrack returns: shop name, items, pickup time, status. Never names, phones or prices.
+// No login. Reads only what loadTrack returns: shop name and bot, items, pickup time, status, total, pay state. Never names or phones.
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -9,7 +9,7 @@ import { LANG_COOKIE, toLang } from "@/components/lang";
 import { serverDb } from "@/lib/serverDb";
 import { t, type StringKey } from "@/lib/strings";
 import { loadTrack, STAGES, type Track } from "@/lib/tracker";
-import { pickup } from "../../(app)/inbox/format";
+import { pickup, rm } from "../../(app)/inbox/format";
 
 export const metadata: Metadata = { title: "Order status · KedaiAgent", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -58,6 +58,12 @@ export default async function TrackPage({ params, searchParams }: {
                 </li>
               ))}
             </ul>
+            <p className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold tabular-nums">{s("trackpage.total")} {rm(o.total)}</span>
+              <span className={`text-sm font-semibold ${o.pay === "paid" ? "text-ok" : "text-muted"}`}>
+                {s(o.pay === "check" ? "trackpage.pay_check" : `pay.${o.pay}`)}
+              </span>
+            </p>
             {o.track === "cancelled" ? (
               <p className="flex items-center gap-1.5 font-semibold"><Icon name="x" className="size-4" />{s("track.cancelled")}</p>
             ) : (
@@ -76,6 +82,12 @@ export default async function TrackPage({ params, searchParams }: {
           </Card>
         ))
       )}
+      {view?.bot ? (
+        <a href={`https://t.me/${encodeURIComponent(view.bot)}`} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-1.5 justify-self-start font-semibold underline underline-offset-4">
+          {s("trackpage.contact")}
+        </a>
+      ) : null}
     </main>
   );
 }

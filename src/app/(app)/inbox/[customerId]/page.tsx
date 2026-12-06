@@ -77,7 +77,7 @@ export default async function ThreadPage({ params }: { params: Promise<{ custome
         <Avatar name={thread.name} big />
         <div className="min-w-0">
           <h1 className="truncate text-2xl font-semibold">{thread.name}</h1>
-          <p className="text-sm text-muted tabular-nums">{thread.messages.length} {s("inbox.messages")}</p>
+          <p className="text-sm text-muted tabular-nums">{thread.messages.length} {s(thread.messages.length === 1 ? "inbox.message" : "inbox.messages")}</p>
         </div>
       </header>
 

@@ -45,7 +45,8 @@ const WORDS = {
   en: { total: "Total", pickup: "Pickup", noPickup: "day not set", locale: "en-MY" },
 } as const;
 
-function pickupText(iso: string, lang: Lang): string {
+/** Pickup as drafts write it: "Isn, 7 Dis, 7:00 PG". Also the Telegram bot's order acknowledgement. */
+export function pickupText(iso: string, lang: Lang): string {
   const d = new Date(iso);
   const opts = { timeZone: "Asia/Kuala_Lumpur" } as const;
   const date = d.toLocaleDateString(WORDS[lang].locale, { ...opts, weekday: "short", day: "numeric", month: "short" });

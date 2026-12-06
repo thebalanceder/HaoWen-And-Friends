@@ -178,7 +178,9 @@ describe("public track view", () => {
     expect(v?.shop).toBe("Kuih Kak Ani");
     expect(v?.orders).toHaveLength(1);
     expect(v!.orders[0].track).toBe("preparing");
-    expect(Object.keys(v!.orders[0]).sort()).toEqual(["lines", "pickupAt", "track"]);
+    expect(Object.keys(v!.orders[0]).sort()).toEqual(["lines", "pay", "pickupAt", "total", "track"]);
+    expect(v!.orders[0]).toMatchObject({ pay: "unpaid", total: expect.any(Number) });
+    expect(v?.bot).toBeNull(); // the seed shop has no own bot
     const mine = (await db.query<{ name: string }>(`select i.name from order_lines l join items i on i.id = l.item_id where l.order_id = $1 order by 1`, [AINA_ORDER])).rows.map((r) => r.name);
     expect(v!.orders[0].lines.map((l) => l.item)).toEqual(mine);
     await leaks(v);

@@ -40,7 +40,7 @@ export function OrderButtons({ orderId, track, lang }: { orderId: string; track:
         <Button variant="secondary" aria-label={`${t(lang, "track.next")}: ${t(lang, `track.${next ?? "collected"}`)}`}
           loading={pending && busy === "done"} disabled={pending || !next} onClick={() => run("done")}>
           <Icon name={next === "collected" ? "check" : "arrow"} />
-          <span className="min-w-0 truncate">{t(lang, `track.${next ?? "collected"}`)}</span>
+          <span className="min-w-0 text-center leading-tight">{t(lang, `track.${next ?? "collected"}`)}</span>
         </Button>
         <Button
           variant={arm ? "secondary" : "quiet"}

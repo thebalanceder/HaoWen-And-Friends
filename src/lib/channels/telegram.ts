@@ -8,7 +8,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
 import { processMessage } from "../process";
-import { approveDraft, type ReplyResult } from "../replies";
+import { approveDraft, pickupText, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
 import { logActivity } from "../undo";
 import { fillText, shopBot, shopTexts } from "./shopBot";
@@ -229,10 +229,10 @@ export async function newOrderSummary(
   messageId: string,
 ): Promise<{ items: string; total: string; pickup: string } | null> {
   const lines = (
-    await db.query<{ name: string; qty: number; unit_price: string; pickup: string | null }>(
-      `select i.name, ol.qty, ol.unit_price,
-              to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'DD/MM/YYYY HH24:MI') as pickup
+    await db.query<{ name: string; qty: number; unit_price: string; pickup_at: string | null; language: string }>(
+      `select i.name, ol.qty, ol.unit_price, o.pickup_at::text as pickup_at, s.language
        from orders o join order_lines ol on ol.order_id = o.id join items i on i.id = ol.item_id
+       join shops s on s.id = o.shop_id
        where o.id = $1 and o.source_message_id = $2 order by i.name`,
       [orderId, messageId],
     )
@@ -242,7 +242,7 @@ export async function newOrderSummary(
   return {
     items: lines.map((l) => `• ${l.qty} x ${l.name} — ${rm(l.qty * Number(l.unit_price))}`).join("\n"),
     total: rm(total),
-    pickup: lines[0].pickup ?? "-",
+    pickup: lines[0].pickup_at ? pickupText(lines[0].pickup_at, lines[0].language === "en" ? "en" : "ms") : "-", // same format as the drafts
   };
 }
 

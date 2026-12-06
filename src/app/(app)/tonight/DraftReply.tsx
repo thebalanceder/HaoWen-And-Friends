@@ -17,6 +17,7 @@ export function DraftReply({ id, text: drafted, phone, simulated, telegram, lang
   const editId = useId();
   const [text, setText] = useState(drafted);
   const [editing, setEditing] = useState(false);
+  const [before, setBefore] = useState(drafted); // the text when Edit opened, for Cancel
   const [pending, start] = useTransition();
   const [doing, setDoing] = useState<"approve" | "discard" | null>(null);
   const [result, setResult] = useState<ReplyActionResult | null>(null);
@@ -88,6 +89,9 @@ export function DraftReply({ id, text: drafted, phone, simulated, telegram, lang
             rows={Math.min(10, Math.max(3, text.split("\n").length + 1))}
             className="w-full rounded-control border border-hairline bg-canvas px-4 py-3 text-base leading-normal focus:border-text focus:outline-none"
           />
+          <Button variant="quiet" className="justify-self-start" onClick={() => { setText(before); setEditing(false); setResult(null); }}>
+            {s("action.cancel")}
+          </Button>
         </div>
       ) : (
         <p className="rounded-control border border-primary/25 bg-primary-soft px-4 py-3 whitespace-pre-line break-words">{text}</p>
@@ -116,7 +120,7 @@ export function DraftReply({ id, text: drafted, phone, simulated, telegram, lang
             <Kbd k="A" />
           </Button>
         )}
-        <Button variant="secondary" onClick={() => setEditing((v) => !v)} disabled={pending} aria-expanded={editing} aria-keyshortcuts="E">
+        <Button variant="secondary" onClick={() => { if (!editing) setBefore(text); setEditing(!editing); }} disabled={pending} aria-expanded={editing} aria-keyshortcuts="E">
           <Icon name="pen" className="size-4" />
           {editing ? s("reply.done_edit") : s("action.edit")}
           <Kbd k="E" />
