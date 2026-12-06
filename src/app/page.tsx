@@ -12,11 +12,28 @@ import { t, type Lang } from "@/lib/strings";
 
 const copy = {
   ms: {
-    headline: "Tempahan WhatsApp, dikira untuk malam ini.",
-    sub: "Baca mesej pelanggan, kira bahan nak dimasak, dan sediakan draf balasan. Anda tekan baru hantar.",
+    headline: "Tempahan Telegram dan WhatsApp, dikira untuk malam ini.",
+    sub: "Bot Telegram kedai anda terima tempahan siang malam. KedaiAgent baca setiap mesej, kira apa nak dimasak, dan sediakan draf balasan. Anda tekan baru hantar.",
+    ctaBot: "Lihat bot Telegram",
     ctaDemo: "Cuba demo",
     ctaSetup: "Sediakan kedai",
-    note: "Tanpa daftar. Anda dapat salinan peribadi dua kedai contoh selama 24 jam.",
+    note: "Tanpa daftar. Anda dapat salinan peribadi dua kedai contoh selama 24 jam, dengan telefon contoh untuk cuba bot Telegram.",
+    tg: {
+      eyebrow: "Bot Telegram",
+      heading: "Kedai anda di Telegram, buka 24 jam.",
+      sub: "Pelanggan tekan Menu, pilih, dan taip pesanan macam biasa. Bot terus balas \u201cpesanan diterima\u201d, dan pesanan masuk ke pelan malam ini. Anda masih luluskan setiap balasan.",
+      points: [
+        { title: "Menu dengan gambar dan harga", body: "Setiap item dihantar dengan gambar dan harga dari tetapan kedai. Teks sapaan dan tajuk menu ikut ayat anda sendiri." },
+        { title: "Terima dan batal serta-merta", body: "Bot sahkan pesanan diterima (belum disahkan) dengan jumlah dan masa ambil. Pelanggan boleh batal dengan satu tekan selagi status masih Diterima." },
+        { title: "Slip bayaran dihantar terus ke bot", body: "Gambar slip disemak dan dipadankan dengan pesanan. Balasan \u201cbayaran diterima\u201d menunggu anda luluskan." },
+        { title: "Status, peringatan, dan ulasan", body: "Bila anda tukar status, pelanggan dimaklumkan dalam bahasa mereka melalui bot. Selepas ambil, bot minta 1\u20135 bintang." },
+      ],
+      connect: "Guna bot KedaiAgent bersama dengan pautan kedai anda, atau sambung bot sendiri dari BotFather dalam Tetapan kedai.",
+      shotMenu: "Bot Telegram menghantar menu dengan gambar dan harga setiap item",
+      shotOrder: "Pelanggan memesan 2 kotak karipap, bot mengesahkan terima, kemudian pelanggan batal dengan satu tekan",
+      capMenu: "Menu dari pangkalan data, dengan gambar",
+      capOrder: "Pesan, diterima, batal: semua dalam chat",
+    },
     previewLabel: "Contoh aliran kerja KedaiAgent",
     previewShop: "Kuih Kak Ani",
     previewPickup: "Ambil Sabtu, pagi",
@@ -34,7 +51,7 @@ const copy = {
         kind: "label" as const,
         value: "order" as const,
         title: "Masuk mesej tanpa tukar cara kerja",
-        body: "Tampal chat WhatsApp, sambung Telegram, atau import CSV Google Form. Dalam app kedai, eksport chat dan tangkapan skrin pun boleh. Mesej pelanggan kekal dalam bahasa asal.",
+        body: "Pesanan dari bot Telegram masuk sendiri. Untuk WhatsApp, tampal chat, eksport chat, atau tangkapan skrin; CSV Google Form pun boleh. Mesej pelanggan kekal dalam bahasa asal.",
       },
       {
         kind: "label" as const,
@@ -46,7 +63,7 @@ const copy = {
         kind: "message" as const,
         value: "draft" as const,
         title: "Pelan malam ini siap, anda luluskan balasan",
-        body: "Harga sentiasa ikut tetapan kedai anda. Tiada mesej dihantar kepada pelanggan tanpa tekan anda.",
+        body: "Harga sentiasa ikut tetapan kedai anda. Balasan yang anda luluskan dihantar melalui bot Telegram, atau pautan WhatsApp.",
       },
     ],
     shopsHeading: "Dua kedai contoh sedia dalam demo",
@@ -71,11 +88,28 @@ const copy = {
     footerNote: "KedaiAgent tidak menghantar mesej tanpa kelulusan anda. Sentiasa semak aplikasi bank untuk sahkan bayaran.",
   },
   en: {
-    headline: "WhatsApp orders, tallied for tonight.",
-    sub: "Reads customer chats, totals what to make tonight, and drafts replies. You tap to send.",
+    headline: "Telegram and WhatsApp orders, tallied for tonight.",
+    sub: "Your shop's Telegram bot takes orders day and night. KedaiAgent reads every message, totals what to make tonight, and drafts the replies. You tap to send.",
+    ctaBot: "See the Telegram bot",
     ctaDemo: "Try demo",
     ctaSetup: "Set up your shop",
-    note: "No sign-up. You get your own private copy of two sample shops for 24 hours.",
+    note: "No sign-up. You get your own private copy of two sample shops for 24 hours, with a sample phone to try the Telegram bot.",
+    tg: {
+      eyebrow: "Telegram bot",
+      heading: "Your shop on Telegram, open 24 hours.",
+      sub: "Customers tap Menu, pick, and type their order the way they always do. The bot answers \u201corder received\u201d at once and the order lands in tonight's plan. You still approve every reply.",
+      points: [
+        { title: "Menu with photos and prices", body: "Each item goes out with its photo and the price from your Shop settings. The greeting and menu header are in your own words." },
+        { title: "Instant receipt, one-tap cancel", body: "The bot confirms the order is received (not yet confirmed) with the total and pickup time. A customer can cancel with one tap while it is still Received." },
+        { title: "Payment slips sent straight to the bot", body: "A slip photo is read and matched to the order. The \u201cpayment received\u201d reply waits for your approval." },
+        { title: "Status, reminders, and reviews", body: "When you move an order along, the customer is told in their language through the bot. After pickup, the bot asks for 1\u20135 stars." },
+      ],
+      connect: "Use the shared KedaiAgent bot with your shop's link, or connect your own bot from BotFather in Shop settings.",
+      shotMenu: "Telegram bot sending the menu with a photo and price for each item",
+      shotOrder: "A customer orders 2 boxes of karipap, the bot confirms receipt, then the customer cancels with one tap",
+      capMenu: "Menu from your shop data, with photos",
+      capOrder: "Order, receipt, cancel: all in the chat",
+    },
     previewLabel: "Sample KedaiAgent order flow",
     previewShop: "Kuih Kak Ani",
     previewPickup: "Pickup Saturday, morning",
@@ -93,7 +127,7 @@ const copy = {
         kind: "label" as const,
         value: "order" as const,
         title: "Bring chats in without changing how you sell",
-        body: "Paste WhatsApp chats, connect Telegram, or import a Google Form CSV. In your shop app, a chat export or screenshot works too. Customer messages stay in their own words.",
+        body: "Telegram bot orders arrive on their own. For WhatsApp, paste chats, import a chat export, or drop a screenshot; a Google Form CSV works too. Customer messages stay in their own words.",
       },
       {
         kind: "label" as const,
@@ -105,7 +139,7 @@ const copy = {
         kind: "message" as const,
         value: "draft" as const,
         title: "Tonight's plan ready, replies wait for your tap",
-        body: "Prices always come from your Shop settings. Nothing is sent to a customer until you approve it.",
+        body: "Prices always come from your Shop settings. Replies you approve go out through the Telegram bot, or as a WhatsApp link.",
       },
     ],
     shopsHeading: "Two sample shops ready in the demo",
@@ -165,6 +199,9 @@ export default async function Home() {
               <Link href="/setup" className={buttonClass("secondary")}>
                 {c.ctaSetup}
               </Link>
+              <a href="#telegram" className={`${buttonClass("quiet")} px-3`}>
+                {c.ctaBot}
+              </a>
             </div>
             <p className="mt-4 max-w-md text-sm text-muted">{c.note}</p>
           </div>
@@ -228,6 +265,38 @@ export default async function Home() {
               </div>
             </article>
           </section>
+        </section>
+
+        {/* Telegram bot: the main way orders come in, real screenshots from the live bot */}
+        <section id="telegram" className="grid scroll-mt-6 grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
+          <div className="min-w-0 lg:col-span-6">
+            <p className="text-sm font-semibold uppercase tracking-wide text-primary">{c.tg.eyebrow}</p>
+            <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">{c.tg.heading}</h2>
+            <p className="mt-4 text-lg text-muted">{c.tg.sub}</p>
+            <ul className="mt-8 grid gap-5 sm:grid-cols-2">
+              {c.tg.points.map((pt) => (
+                <li key={pt.title} className="grid content-start gap-1.5">
+                  <span className="inline-flex items-center gap-2 font-semibold">
+                    <Icon name="check" className="size-4 shrink-0 text-primary" />
+                    {pt.title}
+                  </span>
+                  <span className="text-muted">{pt.body}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-8 rounded-card border border-hairline bg-surface p-4 text-sm text-muted">{c.tg.connect}</p>
+          </div>
+          <div className="grid min-w-0 gap-4 lg:col-span-6">
+            {[
+              { src: "/landing/telegram-menu.jpg", w: 688, h: 593, alt: c.tg.shotMenu, cap: c.tg.capMenu },
+              { src: "/landing/telegram-order-cancel.jpg", w: 688, h: 379, alt: c.tg.shotOrder, cap: c.tg.capOrder },
+            ].map((shot) => (
+              <figure key={shot.src} className="overflow-hidden rounded-card border border-hairline bg-surface shadow-raised">
+                <Image src={shot.src} alt={shot.alt} width={shot.w} height={shot.h} className="h-auto w-full" />
+                <figcaption className="border-t border-hairline px-4 py-2.5 text-sm text-muted">{shot.cap}</figcaption>
+              </figure>
+            ))}
+          </div>
         </section>
 
         {/* How it works: three columns, the chip heads each one */}
