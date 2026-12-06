@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { loadInboxView } from "@/app/(app)/inbox/inbox";
 import { loadOrders, splitTotal } from "@/app/(app)/orders/orders";
 import { loadAnalytics, loadOverview } from "@/app/(app)/stats/stats";
 import { loadTonight, planDate } from "@/app/(app)/tonight/tonight";
@@ -87,4 +88,19 @@ it("each pending thing is in one place, and every count of it agrees", async () 
   expect(await count(DRAFT_WAITING)).toBe(tonight.approve.length);
   expect(await count(NEEDS_LOOK)).toBe(tonight.look.length);
   expect(overview).toMatchObject({ drafts: 1, look: 2 });
+});
+
+it("N2 (run 6): a review order whose holding reply was sent counts and leaves Needs a look, so banner and list agree", async () => {
+  // Zara is now like Edison in run 6: her holding reply to the needs_review message was already sent
+  await db.query(`update messages set status = 'sent' where direction = 'out' and reply_to in (
+    select m.id from messages m join customers c on c.id = m.customer_id where c.display_name = 'Zara')`);
+  const tonight = await loadTonight(db, shop, tomorrowMY(new Date()));
+  const overview = await loadOverview(db, shop, planDate(new Date(), "today"));
+  const inbox = await loadInboxView(db, shop);
+
+  expect(tonight.plan).toMatchObject({ revenue: 104, order_count: 2, pending_review: 1 });
+  expect(tonight.look.map((l) => l.customer)).toEqual(["Hakim"]); // the one order the banner says is not counted
+  expect(await count(NEEDS_LOOK)).toBe(1);
+  expect(overview).toMatchObject({ look: 1 });
+  expect(inbox.rows.filter((r) => r.flags.look).map((r) => r.name)).toEqual(["Hakim"]);
 });

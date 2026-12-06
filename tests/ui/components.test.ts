@@ -54,4 +54,12 @@ describe("TabBar", () => {
     expect(text(out)).toContain("Malam ini");
     expect(text(out)).toContain("3");
   });
+
+  it("U5b (run 6): each badge says what it counts, in the seller's language", () => {
+    const en = html(h(TabBar, { current: null, lang: "en", badges: { tonight: 6, inbox: 3 } }));
+    expect(en).toContain('title="6 drafts to approve"');
+    expect(en).toContain('title="3 messages need a look"');
+    const ms = html(h(TabBar, { current: null, lang: "ms", badges: { inbox: 3 } }));
+    expect(ms).toContain('title="3 mesej perlu semak"');
+  });
 });

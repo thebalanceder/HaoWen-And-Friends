@@ -102,13 +102,20 @@ function priceLines(question: string, items: PricedItem[], text: string): string
 }
 
 /** Drafts waiting on the seller's tap, oldest first, with prices and dates filled from the DB. */
-/** SQL, messages aliased `d`: an incoming message the AI couldn't settle, waiting for the seller (Needs a look). */
-export const NEEDS_LOOK = `(d.direction = 'in' and d.status in ('needs_review', 'ai_paused'))`;
+/** SQL for incoming message `m`: the AI couldn't settle it and it waits for the seller (Needs a look). Once she has sent
+ *  her reply to a message that made an order, that order counts (ORDER_IN_REVIEW in plan.ts), so the message leaves
+ *  Needs a look too: the list and the "waiting for review, not counted" banner are one set (N2, run 6). */
+export const needsLook = (m: string) => `(${m}.direction = 'in' and ${m}.status in ('needs_review', 'ai_paused') and not (
+  exists (select 1 from orders lo where lo.source_message_id = ${m}.id)
+  and exists (select 1 from messages lr where lr.reply_to = ${m}.id and lr.status = 'sent')))`;
+
+/** needsLook for messages aliased `d`. */
+export const NEEDS_LOOK = needsLook("d");
 
 /** SQL, messages aliased `d`: a draft waiting for approval. A draft answering a Needs-a-look message is left out:
  *  that message is the one place the seller handles it (U4), so each pending thing is counted once (U5). */
 export const DRAFT_WAITING = `(d.direction = 'out' and d.status = 'draft' and not exists (
-  select 1 from messages h where h.id = d.reply_to and h.direction = 'in' and h.status in ('needs_review', 'ai_paused')))`;
+  select 1 from messages h where h.id = d.reply_to and ${needsLook("h")}))`;
 
 /** `waiting`: only DRAFT_WAITING drafts (Tonight); without it every draft (the customer's thread). */
 export async function loadDrafts(q: Query, shopId: string, opts: { waiting?: boolean } = {}): Promise<Draft[]> {

@@ -12,9 +12,12 @@ export const fullItems = (rows: DayUse[]) =>
 const dayText = (iso: string, locale: "ms-MY" | "en-MY") =>
   new Date(iso).toLocaleDateString(locale, { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short" });
 
-/** Fixed template; never sent without the seller's tap. `pickup` is the order's pickup_at. */
-export const sorryFull = (names: string[], pickup: string) =>
-  `Maaf, ${names.join(", ")} untuk ${dayText(pickup, "ms-MY")} dah penuh. Boleh pilih hari lain? / Sorry, ${names.join(", ")} is full for ${dayText(pickup, "en-MY")}. Could you pick another day?`;
+/** Fixed template in the shop's language, like the other drafts (U11); never sent without the seller's tap.
+ *  `pickup` is the order's pickup_at. */
+export const sorryFull = (names: string[], pickup: string, lang: "ms" | "en") =>
+  lang === "en"
+    ? `Sorry, ${names.join(", ")} is full for ${dayText(pickup, "en-MY")}. Could you pick another day?`
+    : `Maaf, ${names.join(", ")} untuk ${dayText(pickup, "ms-MY")} dah penuh. Boleh pilih hari lain?`;
 
 /** Replaces a "sorry, full" draft once its order fits again; loadDrafts adds the DB order summary under it. */
 export const REOPENED_REPLY = "Baik kak, dah catat ye 😊 / Noted, thank you!";
@@ -44,12 +47,16 @@ export async function applyCapacity(q: Query, orderId: string): Promise<{ items:
   if (was === "over_capacity" && !items.length) await q.query(`
     update messages d set text = $2
     from orders o, messages m
-    where o.id = $1 and d.reply_to = m.id and d.direction = 'out' and d.status = 'draft' and d.text like 'Maaf, % dah penuh.%'
+    where o.id = $1 and d.reply_to = m.id and d.direction = 'out' and d.status = 'draft'
+      and (d.text like 'Maaf, % dah penuh.%' or d.text like 'Sorry, % is full for %')
       and m.customer_id = o.customer_id
       and (m.id = o.source_message_id -- or the change that made it full, if the customer has no other waiting order
         or (m.label = 'change' and not exists (select 1 from orders w where w.customer_id = o.customer_id and w.status = 'over_capacity')))`,
     [orderId, REOPENED_REPLY]);
-  return { items, draft: items.length ? sorryFull(items, rows[0].day) : null };
+  if (!items.length) return { items, draft: null };
+  const lang = (await q.query<{ language: string }>(
+    `select s.language from shops s join orders o on o.shop_id = s.id where o.id = $1`, [orderId])).rows[0]?.language;
+  return { items, draft: sorryFull(items, rows[0].day, lang === "en" ? "en" : "ms") };
 }
 
 /** Re-check every waiting (over_capacity) order of the shop in pickup order (#159): after a cancel, a change (incl. a

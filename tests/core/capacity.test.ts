@@ -166,7 +166,7 @@ describe("6 Dec user test", () => {
     await order("Aminah", 3);
     const farah = await order("Farah", 1);
     await db.query(`update orders set status = 'over_capacity' where id = $1`, [farah.order_id]);
-    await db.query(`update messages set text = $2 where reply_to = $1`, [farah.message_id, sorryFull(["Seri muka"], SAT)]);
+    await db.query(`update messages set text = $2 where reply_to = $1`, [farah.message_id, sorryFull(["Seri muka"], SAT, "ms")]);
     return farah;
   }
   const farahDraft = async () => (await loadDrafts(db, KUIH)).find((d) => d.customer === "Farah")!.text;
@@ -203,8 +203,26 @@ describe("6 Dec user test", () => {
     await order("Zed", 60);
     const d = (await draft((await order("Yan", 1)).message_id!))!.text;
     expect(d).toMatch(/untuk Sab, 9 Jan dah penuh/);
-    expect(d).toMatch(/full for Sat, 9 Jan/);
     expect(d).not.toMatch(/Saturday/);
+  });
+
+  it("U11 (run 6): the 'full' draft is in one language, the shop's, like the other drafts", async () => {
+    await order("Zed", 60);
+    expect((await draft((await order("Yan", 1)).message_id!))!.text).not.toMatch(/Sorry|full for/);
+    await db.query(`update shops set language = 'en' where id = $1`, [KUIH]);
+    const en = (await draft((await order("Xin", 1)).message_id!))!.text;
+    expect(en).toMatch(/^Sorry, Seri muka is full for Sat, 9 Jan\./);
+    expect(en).not.toMatch(/Maaf|penuh/);
+  });
+
+  it("U11: an English 'full' draft is still swapped for a confirmation once its order fits", async () => {
+    await db.query(`update shops set language = 'en' where id = $1`, [KUIH]);
+    await order("Zed", 60);
+    const yan = await order("Yan", 5);
+    expect((await draft(yan.message_id!))!.text).toMatch(/is full for/);
+    await setQty("Zed", 50);
+    expect(await status(yan.order_id!)).toBe("open");
+    expect((await draft(yan.message_id!))!.text).not.toMatch(/full/);
   });
 });
 

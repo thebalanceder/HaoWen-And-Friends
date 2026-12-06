@@ -5,6 +5,7 @@ import { chatFromZip, parseChatExport } from "@/lib/chatExport";
 import { importScreenshot } from "@/lib/screenshot";
 import { processMessage, retryMessage } from "@/lib/process";
 import { unseen, type Db } from "@/lib/orders";
+import { needsLook } from "@/lib/replies";
 import { saveFormEmails } from "@/lib/tracker";
 import { Label, NormalizedMessage, type Channel, type MessageStatus } from "@/lib/schemas";
 
@@ -216,7 +217,7 @@ export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Pr
     // question / cancel / complaint count while no reply to it was sent
     db.query<{ customer_id: string; look: boolean; questions: boolean; cancel: boolean; complaint: boolean }>(`
       select m.customer_id,
-             bool_or(m.status in ('needs_review', 'ai_paused')) as look,
+             bool_or(${needsLook("m")}) as look,
              bool_or(m.label = 'question' and not m.answered) as questions,
              bool_or(m.label = 'cancel' and not m.answered) as cancel,
              bool_or(m.label = 'complaint' and not m.answered) as complaint

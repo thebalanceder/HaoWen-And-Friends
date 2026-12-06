@@ -47,6 +47,6 @@ describe("SideNav", () => {
     const links = [...out.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
     expect(links).toEqual(["/tonight", "/inbox", "/orders", "/shop", "/stats"]);
     expect(out.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(text(out)).toMatch(/3Inbox|Inbox3/);
+    expect(text(out)).toMatch(/3 messages need a lookInbox|Inbox3 messages need a look/); // U5b: the badge says what it counts
   });
 });
