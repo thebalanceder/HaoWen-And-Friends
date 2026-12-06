@@ -1,5 +1,6 @@
 // P07 Orders data layer. Reads only: every order write goes through fix.ts (B1's functions, #32).
 import type { Db, Query } from "@/lib/orders";
+import { ORDER_COUNTED } from "@/lib/plan";
 import type { Order } from "@/lib/schemas";
 import { noticeChannel, trackOf, type NoticeChannel, type Stage, type Track } from "@/lib/tracker";
 import { b1Fixes, runFix, type FixResult, type OrderFixes } from "./fix";
@@ -18,6 +19,7 @@ export type OrderCard = {
   payStatus: Order["pay_status"];
   changed: boolean;
   total: number; // RM, from the DB's unit_price (never from the AI)
+  counted: boolean; // ORDER_COUNTED: false while over capacity or waiting for review, so not in money totals yet
   lines: OrderLine[];
   track: Track; // tracker step: orders.status + orders.stage
   trackToken: string; // public /track/<token> for this order
@@ -28,7 +30,7 @@ export type OrderCard = {
 type Row = {
   id: string; customer_id: string; display_name: string; pickup_at: string | Date | null; status: Order["status"];
   pay_status: Order["pay_status"]; changed: boolean; item_id: string; item: string; unit: string; qty: number;
-  unit_price: string | number; stage: Stage; track_token: string; channel: string;
+  unit_price: string | number; counted: boolean; stage: Stage; track_token: string; channel: string;
   phone: string | null; email: string | null;
 };
 
@@ -51,7 +53,7 @@ export async function loadOrderCards(
   if (opts.ids?.length === 0) return [];
   const { rows } = await q.query<Row>(`
     select o.id, o.customer_id, c.display_name, o.pickup_at, o.status, o.pay_status, o.changed, o.stage, o.track_token,
-           c.channel, c.phone, c.email,
+           c.channel, c.phone, c.email, ${ORDER_COUNTED} as counted,
            l.item_id, i.name as item, i.unit, l.qty, l.unit_price
     from orders o join customers c on c.id = o.customer_id
     left join order_lines l on l.order_id = o.id left join items i on i.id = l.item_id
@@ -64,7 +66,7 @@ export async function loadOrderCards(
       o = {
         id: r.id, customerId: r.customer_id, customer: r.display_name,
         pickupAt: r.pickup_at ? new Date(r.pickup_at).toISOString() : null,
-        status: r.status, payStatus: r.pay_status, changed: r.changed, total: 0, lines: [],
+        status: r.status, payStatus: r.pay_status, changed: r.changed, total: 0, counted: r.counted, lines: [],
         track: trackOf(r.status, r.stage), trackToken: String(r.track_token),
         notice: noticeChannel(r), phone: r.phone,
       };
@@ -75,6 +77,13 @@ export async function loadOrderCards(
     o.total = Math.round(o.total * 100 + r.qty * Math.round(Number(r.unit_price) * 100)) / 100; // sen, no float drift
   }
   return [...out.values()];
+}
+
+/** Money of these orders: what counts (ORDER_COUNTED) and what doesn't yet, in RM. */
+export function splitTotal(orders: Pick<OrderCard, "total" | "counted">[]): { counted: number; held: number } {
+  let counted = 0, held = 0; // sen, no float drift
+  for (const o of orders) if (o.counted) counted += Math.round(o.total * 100); else held += Math.round(o.total * 100);
+  return { counted: counted / 100, held: held / 100 };
 }
 
 export type QtyChange = { item: string; before: number; after: number };

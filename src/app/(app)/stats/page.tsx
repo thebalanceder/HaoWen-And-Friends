@@ -113,7 +113,7 @@ function OverviewView({ o, lang }: { o: Overview; lang: Lang }) {
           <StatCard label={s("pickups")} value={o.pickups} comparison={s("orders_unit")} />
           <StatCard label={s("look")} value={o.look} />
           <StatCard label={s("drafts")} value={o.drafts} />
-          <StatCard label={s("unpaid")} value={o.unpaid} comparison={rm(o.unpaid_rm)} />
+          <StatCard label={s("unpaid")} value={o.unpaid} comparison={`${rm(o.unpaid_rm)}${o.held_rm > 0 ? ` + ${rm(o.held_rm)} ${t(lang, "word.not_confirmed")}` : ""}`} />
           <StatCard label={s("low_stock")} value={o.low_stock} comparison={s("items_unit")} />
         </div>
         {o.orders === 0 ? <p className="text-sm text-muted">{s("no_orders_today")}</p> : null}

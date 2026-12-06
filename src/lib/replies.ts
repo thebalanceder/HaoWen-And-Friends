@@ -98,7 +98,16 @@ function priceLines(question: string, items: PricedItem[], text: string): string
 }
 
 /** Drafts waiting on the seller's tap, oldest first, with prices and dates filled from the DB. */
-export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
+/** SQL, messages aliased `d`: an incoming message the AI couldn't settle, waiting for the seller (Needs a look). */
+export const NEEDS_LOOK = `(d.direction = 'in' and d.status in ('needs_review', 'ai_paused'))`;
+
+/** SQL, messages aliased `d`: a draft waiting for approval. A draft answering a Needs-a-look message is left out:
+ *  that message is the one place the seller handles it (U4), so each pending thing is counted once (U5). */
+export const DRAFT_WAITING = `(d.direction = 'out' and d.status = 'draft' and not exists (
+  select 1 from messages h where h.id = d.reply_to and h.direction = 'in' and h.status in ('needs_review', 'ai_paused')))`;
+
+/** `waiting`: only DRAFT_WAITING drafts (Tonight); without it every draft (the customer's thread). */
+export async function loadDrafts(q: Query, shopId: string, opts: { waiting?: boolean } = {}): Promise<Draft[]> {
   const { rows } = await q.query<{
     id: string; customer_id: string; display_name: string; phone: string | null; text: string | null; channel: string;
     customer_channel: string;
@@ -108,7 +117,7 @@ export async function loadDrafts(q: Query, shopId: string): Promise<Draft[]> {
            d.created_at::text as created_at,
            m.id as reply_to, m.text as question, m.label
     from messages d join customers c on c.id = d.customer_id left join messages m on m.id = d.reply_to
-    where d.shop_id = $1 and d.direction = 'out' and d.status = 'draft'
+    where d.shop_id = $1 and ${opts.waiting ? DRAFT_WAITING : `d.direction = 'out' and d.status = 'draft'`}
     order by d.sent_at, d.created_at`, [shopId]);
   if (!rows.length) return [];
 

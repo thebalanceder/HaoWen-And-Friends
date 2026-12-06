@@ -2,14 +2,20 @@
 // Days are Malaysia days (YYYY-MM-DD). Simulator customers and messages are never counted.
 import { aiStats, type AiStats } from "@/lib/aiCalls";
 import { aiAccuracy, type Query } from "@/lib/orders";
+import { ORDER_COUNTED } from "@/lib/plan";
+import { DRAFT_WAITING, NEEDS_LOOK } from "@/lib/replies";
 
 const MY = (col: string) => `(${col} at time zone 'Asia/Kuala_Lumpur')::date`;
-/** Orders that count: real customers, not cancelled. `o` = orders, `c` = customers. */
-const COUNTED = `o.shop_id = $1 and o.status <> 'cancelled' and c.channel <> 'simulator'`;
+/** Real customers' orders, not cancelled. `o` = orders, `c` = customers. */
+const REAL = `o.shop_id = $1 and o.status <> 'cancelled' and c.channel <> 'simulator'`;
+/** Orders that count (ORDER_COUNTED, the rule every page uses). */
+const COUNTED = `${REAL} and ${ORDER_COUNTED}`;
 
 export type Overview = {
   orders: number; revenue: number; pickups: number; look: number; drafts: number;
   unpaid: number; unpaid_rm: number; low_stock: number;
+  /** Unpaid RM of live orders that don't count yet (over capacity or waiting for review), shown apart. */
+  held_rm: number;
   ai: AiStats; accuracy: { labelled: number; relabelled: number; fixed_orders: number };
 };
 
@@ -18,19 +24,19 @@ export async function loadOverview(q: Query, shopId: string, day: string): Promi
   const [o, ai, accuracy] = await Promise.all([
     q.query<Omit<Overview, "ai" | "accuracy">>(`
       with lines as (
-        select o.id, o.created_at, o.pickup_at, o.pay_status, sum(l.qty * l.unit_price)::float8 as total
+        select o.id, o.created_at, o.pickup_at, o.pay_status, ${ORDER_COUNTED} as counted,
+          o.status in ('open', 'over_capacity') as live, sum(l.qty * l.unit_price)::float8 as total
         from orders o join customers c on c.id = o.customer_id left join order_lines l on l.order_id = o.id
-        where ${COUNTED} group by o.id)
+        where ${REAL} group by o.id)
       select
-        (select count(*) from lines where ${MY("created_at")} = $2::date)::int as orders,
-        (select coalesce(sum(total), 0) from lines where ${MY("created_at")} = $2::date)::float8 as revenue,
-        (select count(*) from lines where ${MY("pickup_at")} = $2::date)::int as pickups,
-        (select count(*) from messages where shop_id = $1 and direction = 'in' and channel <> 'simulator'
-           and status in ('needs_review', 'ai_paused'))::int as look,
-        (select count(*) from messages where shop_id = $1 and direction = 'out' and channel <> 'simulator'
-           and status = 'draft')::int as drafts,
-        (select count(*) from lines where pay_status <> 'paid')::int as unpaid,
-        (select coalesce(sum(total), 0) from lines where pay_status <> 'paid')::float8 as unpaid_rm,
+        (select count(*) from lines where counted and ${MY("created_at")} = $2::date)::int as orders,
+        (select coalesce(sum(total), 0) from lines where counted and ${MY("created_at")} = $2::date)::float8 as revenue,
+        (select count(*) from lines where counted and ${MY("pickup_at")} = $2::date)::int as pickups,
+        (select count(*) from messages d where d.shop_id = $1 and ${NEEDS_LOOK} and d.channel <> 'simulator')::int as look,
+        (select count(*) from messages d where d.shop_id = $1 and ${DRAFT_WAITING} and d.channel <> 'simulator')::int as drafts,
+        (select count(*) from lines where counted and pay_status <> 'paid')::int as unpaid,
+        (select coalesce(sum(total), 0) from lines where counted and pay_status <> 'paid')::float8 as unpaid_rm,
+        (select coalesce(sum(total), 0) from lines where live and not counted and pay_status <> 'paid')::float8 as held_rm,
         (select count(*) from items where shop_id = $1 and active and stock_qty is not null and low_stock_at is not null
            and stock_qty <= low_stock_at)::int as low_stock`, [shopId, day]),
     aiStats(q, shopId, day),
