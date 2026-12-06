@@ -162,6 +162,74 @@ describe("processMessage", () => {
     });
   });
 
+  describe("B2: a change or cancel closes the order's older drafts (user test 6 Dec, D8/D9)", () => {
+    const PICKUP = "2026-12-02T16:00:00+08:00";
+    /** `sender` sends `text`; the mocked model reads it as `ai`. */
+    const say = async (sender: string, text: string, ai: Record<string, unknown>) => {
+      vi.mocked(callJson).mockResolvedValueOnce({ lines: [], pickup: null, payment_method: null, change: null, confidence: 0.9, draft: "Baik kak, dah catat ye 😊", ...ai });
+      return ProcessResult.parse(await processMessage(KUIH, { sender, text, sent_at: "2026-12-01T21:10:00+08:00", channel: "paste" }, db));
+    };
+    const draftOf = (messageId: string | null) => one<{ id: string; status: string; text: string }>(`select id, status, text from messages where reply_to = $1`, [messageId]);
+    const shown = async () => (await loadDrafts(db, KUIH)).filter((d) => d.customer === "Siti").map((d) => d.text);
+    const order2 = () => say("Siti", "nak 2 kotak kuih lapis esok petang ye kak", { label: "order", lines: [{ item: "kuih lapis", qty: 2 }], pickup: PICKUP, draft: "Baik kak, 2 kotak lapis esok petang ye" });
+    const change4 = () => say("Siti", "eh tukar jadi 4 kotak lapis ye kak", { label: "change", lines: [{ item: "lapis", qty: 4 }], change: { op: "set_qty", target: { item: "lapis", pickup: null } }, draft: "Baik kak, dah tukar jadi 4 kotak lapis ye" });
+    const cancel = () => say("Siti", "sorry kak, cancel order lapis tadi ye", { label: "cancel", change: { op: "remove_item", target: { item: "lapis", pickup: null } } });
+
+    it("change: the first draft is closed, not rewritten; the change draft states the new order", async () => {
+      const first = await order2();
+      const before = (await draftOf(first.message_id))!;
+      const res = await change4();
+      expect(res).toMatchObject({ status: "processed", order_id: first.order_id });
+      expect(await draftOf(first.message_id)).toEqual({ ...before, status: "discarded" }); // text untouched
+      expect(await one(`select actor, kind from activity_log where entity_id = $1`, [before.id])).toEqual({ actor: "ai", kind: "reply_superseded" });
+      const texts = await shown();
+      expect(texts).toHaveLength(1);
+      expect(texts[0]).toMatch(/^Baik kak, dah tukar jadi 4 kotak lapis ye\n4 × Kuih lapis .*= RM40\.00\nJumlah RM40\.00/);
+    });
+
+    it("cancel: one draft left, it says the order is cancelled, older drafts closed", async () => {
+      const first = await order2();
+      const second = await change4();
+      const res = await cancel();
+      expect(res).toMatchObject({ status: "processed", order_id: first.order_id });
+      expect(await one(`select status from orders where id = $1`, [first.order_id])).toEqual({ status: "cancelled" });
+      expect((await draftOf(first.message_id))!.status).toBe("discarded");
+      expect((await draftOf(second.message_id))!.status).toBe("discarded");
+      expect(await shown()).toEqual(["Baik, order Kuih lapis dah dibatalkan ye."]);
+    });
+
+    it("cancel in an English shop confirms in English", async () => {
+      await db.query(`update shops set language = 'en' where id = $1`, [KUIH]);
+      await order2();
+      await cancel();
+      expect(await shown()).toEqual(["OK, your order for Kuih lapis is cancelled."]);
+    });
+
+    it("cancelling one item of a 2-item order names that item, the other order's drafts stay", async () => {
+      const other = await say("Siti", "nak 1 karipap esok petang", { label: "order", lines: [{ item: "karipap", qty: 1 }], pickup: "2026-12-03T16:00:00+08:00" });
+      const first = await order2();
+      await say("Siti", "tambah 1 karipap", { label: "change", lines: [{ item: "karipap", qty: 1 }], change: { op: "add_item", target: { item: "lapis", pickup: null } } });
+      await cancel();
+      expect(await lines(first.order_id!)).toEqual([["Karipap", 1, 8]]);
+      expect((await draftOf(other.message_id))!.status).toBe("draft");
+      expect((await draftOf(first.message_id))!.status).toBe("discarded");
+      expect(await shown()).toContain("Baik, order Kuih lapis dah dibatalkan ye.");
+    });
+
+    it("U2: a repeat customer's upsell is one language, after the order, and never an item she already has", async () => {
+      // Aina has seri muka open (seed); a lapis order may offer something else, never seri muka or lapis
+      const res = await say("Aina", "nak 2 kotak kuih lapis esok petang ye kak", { label: "order", lines: [{ item: "kuih lapis", qty: 2 }], pickup: PICKUP, draft: "Baik kak, 2 kotak lapis ye" });
+      const text = (await loadDrafts(db, KUIH)).find((d) => d.question === "nak 2 kotak kuih lapis esok petang ye kak")!.text;
+      expect(res.status).toBe("processed");
+      const rows = text.split("\n");
+      expect(rows[0]).toBe("Baik kak, 2 kotak lapis ye");
+      expect(rows[1]).toMatch(/^2 × Kuih lapis/);
+      expect(rows[2]).toMatch(/^Jumlah RM20\.00/);
+      expect(rows[3]).toMatch(/^Nak tambah (?!Seri muka|Kuih lapis).+ \(RM\d+\.\d\d\)\?$/);
+      expect(text).not.toContain("/ Add");
+    });
+  });
+
   it("an order item the customer never wrote is unknown, not guessed (eval M11: bahulu -> Kuih lapis)", async () => {
     const f = fx("new-order-lapis.json");
     vi.mocked(callJson).mockResolvedValueOnce({ ...f.ai, label: "order", lines: [{ item: "Kuih lapis", qty: 2 }] });
