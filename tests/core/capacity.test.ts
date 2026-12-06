@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callJson } from "@/lib/ilmu";
-import { fullItems } from "@/lib/capacity";
+import { fullItems, recheckShop, sorryFull } from "@/lib/capacity";
 import { cancelOrder } from "@/lib/orderActions";
 import { buildPlan } from "@/lib/plan";
 import { processMessage } from "@/lib/process";
@@ -156,6 +156,55 @@ describe("capacity in processMessage", () => {
     const yan = (await order("Yan", 5)).order_id!;
     await setQty("Zed", 58);
     expect(await status(yan)).toBe("over_capacity");
+  });
+});
+
+describe("6 Dec user test", () => {
+  // Farah's 1 box was flagged before #209 (when waiting orders still held room) and never re-checked
+  async function staleFarah() {
+    await db.query(`update items set daily_capacity = 20 where name = 'Seri muka'`);
+    await order("Aminah", 3);
+    const farah = await order("Farah", 1);
+    await db.query(`update orders set status = 'over_capacity' where id = $1`, [farah.order_id]);
+    await db.query(`update messages set text = $2 where reply_to = $1`, [farah.message_id, sorryFull(["Seri muka"], SAT)]);
+    return farah;
+  }
+  const farahDraft = async () => (await loadDrafts(db, KUIH)).find((d) => d.customer === "Farah")!.text;
+
+  it("B1: the next re-check reopens a stale waiting order that fits and swaps its 'full' draft for a confirmation", async () => {
+    const farah = await staleFarah();
+    await recheckShop(db, KUIH);
+    expect(await status(farah.order_id!)).toBe("open");
+    expect(await farahDraft()).toMatch(/dah catat/);
+    expect(await farahDraft()).toMatch(/Jumlah RM/);
+    expect(await farahDraft()).not.toMatch(/penuh/);
+  });
+
+  it("B1: the data migration reopens stale rows the same way", async () => {
+    const farah = await staleFarah();
+    await db.exec(readFileSync("supabase/migrations/20261209_recheck_over_capacity.sql", "utf8"));
+    expect(await status(farah.order_id!)).toBe("open");
+    expect(await farahDraft()).toMatch(/dah catat/);
+    expect(await farahDraft()).not.toMatch(/penuh/);
+  });
+
+  it("B1: moving an order to another day frees its old day for the waiting order", async () => {
+    await order("Zed", 60);
+    const yan = (await order("Yan", 5)).order_id!;
+    vi.mocked(callJson).mockResolvedValueOnce({
+      ...base.ai, label: "change", lines: [], pickup: "2027-01-10T10:00:00+08:00",
+      change: { op: "set_pickup", target: { item: "seri muka", pickup: null } }, draft: "Baik, dah tukar.",
+    });
+    await processMessage(KUIH, { ...base.message, sender: "Zed" }, db);
+    expect(await status(yan)).toBe("open");
+  });
+
+  it("B5: the BM 'full' draft names the day like other drafts, not in English", async () => {
+    await order("Zed", 60);
+    const d = (await draft((await order("Yan", 1)).message_id!))!.text;
+    expect(d).toMatch(/untuk Sab, 9 Jan dah penuh/);
+    expect(d).toMatch(/full for Sat, 9 Jan/);
+    expect(d).not.toMatch(/Saturday/);
   });
 });
 

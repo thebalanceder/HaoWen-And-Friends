@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { Db, Query } from "./orders";
 import { ShopConfig } from "./schemas";
+import { recheckShop } from "./capacity";
 
 export const TranscriptEntry = z.object({
   role: z.enum(["user", "assistant"]),
@@ -480,6 +481,9 @@ export async function saveShopConfig(
         );
       }
     }
+
+    // a raised daily capacity may fit orders that were waiting
+    await recheckShop(tx, shopId);
 
     // 4. Record setup_sessions on first Save (nothing was written before Save)
     if (!opts?.shopId) {
