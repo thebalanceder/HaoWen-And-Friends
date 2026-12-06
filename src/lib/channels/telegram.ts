@@ -10,6 +10,7 @@ import type { Db } from "../orders";
 import { processMessage } from "../process";
 import { approveDraft, pickupText, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
+import { trackUrl } from "../track";
 import { logActivity } from "../undo";
 import { fillText, shopBot, shopTexts } from "./shopBot";
 
@@ -222,15 +223,15 @@ export async function menuText(db: Db, shopId: string, header: string): Promise<
   return [header, ...items.map((i) => `• ${i.name} — ${rm(Number(i.price))} / ${i.unit}`)].join("\n");
 }
 
-/** {items}, {total}, {pickup} of the order this message created; null when it only changed an older order. */
+/** {items}, {total}, {pickup}, {track} of the order this message created; null when it only changed an older order. */
 export async function newOrderSummary(
   db: Db,
   orderId: string,
   messageId: string,
-): Promise<{ items: string; total: string; pickup: string } | null> {
+): Promise<{ items: string; total: string; pickup: string; track: string } | null> {
   const lines = (
-    await db.query<{ name: string; qty: number; unit_price: string; pickup_at: string | null; language: string }>(
-      `select i.name, ol.qty, ol.unit_price, o.pickup_at::text as pickup_at, s.language
+    await db.query<{ name: string; qty: number; unit_price: string; pickup_at: string | null; language: string; token: string }>(
+      `select i.name, ol.qty, ol.unit_price, o.pickup_at::text as pickup_at, s.language, o.track_token::text as token
        from orders o join order_lines ol on ol.order_id = o.id join items i on i.id = ol.item_id
        join shops s on s.id = o.shop_id
        where o.id = $1 and o.source_message_id = $2 order by i.name`,
@@ -243,6 +244,7 @@ export async function newOrderSummary(
     items: lines.map((l) => `• ${l.qty} x ${l.name} — ${rm(l.qty * Number(l.unit_price))}`).join("\n"),
     total: rm(total),
     pickup: lines[0].pickup_at ? pickupText(lines[0].pickup_at, lines[0].language === "en" ? "en" : "ms") : "-", // same format as the drafts
+    track: trackUrl(lines[0].token),
   };
 }
 
