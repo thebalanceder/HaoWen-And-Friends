@@ -41,8 +41,28 @@ export function siteUrl(): string {
 }
 export const trackUrl = (token: string) => `${siteUrl()}/track/${token}`;
 
-/** The editable notice the seller starts from. */
-export function noticeText(o: { customer: string; shop: string; track: Track; url: string }, lang: Lang): string {
+/** The seller fact that says where to collect ("Ambil di Taman Melati"), or null. */
+export function pickupPlace(facts: string[]): string | null {
+  const f = facts.find((x) => /ambil|pickup|pick up|pick-up|collect|lokasi|alamat|address/i.test(x));
+  // "Ambil di Taman Melati" / "Pickup: Taman Melati" -> "Taman Melati": the notice adds its own "Ambil di:"
+  return f ? f.replace(/^\s*(?:tempat\s+)?(?:ambil|pickup|pick[- ]up|collect(?:ion)?|lokasi|alamat|address)(?:\s+(?:di|at|place))?\s*[:\-]?\s*/i, "").trim() || f : null;
+}
+
+/** What a Ready-for-pickup notice says about the order: "2 × Karipap", the order total, paid or not, where and when. */
+export type ReadyInfo = { items: string; total: number; paid: boolean; place: string | null; pickup: string | null };
+
+/** The editable notice the seller starts from, in the customer's language. Ready with `ready` is the collect reminder. */
+export function noticeText(o: { customer: string; shop: string; track: Track; url: string; ready?: ReadyInfo }, lang: Lang): string {
+  const r = o.ready;
+  if (o.track === "ready" && r) {
+    const rm = `RM${r.total.toFixed(2)}`;
+    const where = [r.place, r.pickup].filter(Boolean).join(", ");
+    return (lang === "ms"
+      ? [`Salam ${o.customer}, order anda dari ${o.shop} dah siap! ${r.items} (${rm}).`, where && `Ambil di: ${where}.`,
+        !r.paid && `Belum bayar: ${rm}.`, `Jejak: ${o.url}`]
+      : [`Hi ${o.customer}, your order from ${o.shop} is ready! ${r.items} (${rm}).`, where && `Pick up at: ${where}.`,
+        !r.paid && `Not paid yet: ${rm}.`, `Track: ${o.url}`]).filter(Boolean).join("\n");
+  }
   return lang === "ms"
     ? `Salam ${o.customer}, status tempahan anda dari ${o.shop}: ${trackWord(o.track, "ms")}.\nSemak di sini: ${o.url}`
     : `Hi ${o.customer}, your order from ${o.shop} is now: ${trackWord(o.track, "en")}.\nTrack it here: ${o.url}`;
