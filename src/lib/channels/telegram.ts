@@ -7,6 +7,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
+import { draftSlipReply, matchPayment, readSlip, slipHash, type PaymentResult, type SlipRead } from "../payments";
 import { processMessage } from "../process";
 import { approveDraft, pickupText, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
@@ -97,6 +98,7 @@ export type TelegramDeps = {
   send?: (chatId: string, text: string, extra?: SendExtra) => Promise<unknown>;
   process?: (shopId: string, msg: NormalizedMessage, db: Db) => Promise<ProcessResult>;
   downloadPhoto?: (fileId: string) => Promise<string>;
+  readSlip?: (image: string) => Promise<SlipRead>;
   /** Which bot the update came through; recorded on the customer so replies go back the same way. */
   bot?: "shared" | "own";
 };
@@ -108,7 +110,7 @@ export type TelegramOutcome =
   | { kind: "named"; customer_id: string; name: string }
   | { kind: "menu"; customer_id: string }
   | { kind: "shop_info"; shop_id: string }
-  | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean };
+  | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean; slip?: PaymentResult };
 
 // Names are echoed back in the welcome and shown in the UI: no control chars or line breaks.
 export const cleanName = (s: string) =>
@@ -215,7 +217,24 @@ export async function handleTelegramUpdate(
       console.error("telegram: order acknowledgement not sent", e);
     }
   }
-  return { kind: "message", customer_id: customer.id, result, acknowledged };
+  // a payment slip photo: matched in code like an in-app upload; the result waits as a draft for the seller's tap
+  let slip: PaymentResult | undefined;
+  if (msg.image && result.ai?.label === "payment") {
+    try {
+      const read = await (deps.readSlip ?? readSlip)(msg.image);
+      if (read.clear && read.amount !== null) {
+        const match = await matchPayment(db, {
+          shopId, customerId: customer.id, messageId: result.message_id, amount: read.amount,
+          reference: read.reference, paidOn: read.paid_on, imageHash: slipHash(msg.image),
+        });
+        await draftSlipReply(db, shopId, customer.id, match, result.message_id);
+        slip = match.result;
+      }
+    } catch (e) {
+      console.error("telegram: slip not matched", e); // the message stays in the inbox for the seller
+    }
+  }
+  return { kind: "message", customer_id: customer.id, result, acknowledged, ...(slip ? { slip } : {}) };
 }
 
 const rm = (n: number) => `RM${n.toFixed(2)}`;

@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callJson } from "./ilmu";
 import type { Db, Query } from "./orders";
+import { textLang } from "./replies";
+import { trackUrl } from "./track";
 import { logActivity } from "./undo";
 
 export const PaymentResult = z.enum(["matched", "mismatch", "duplicate", "unmatched"]);
@@ -110,4 +112,44 @@ export async function matchPayment(db: Db, a: PaymentArgs): Promise<MatchResult>
     const near = candidates.reduce((b, c) => (Math.abs(c.total - amount) < Math.abs(b.total - amount) ? c : b));
     return done("mismatch", near.id, near.total);
   });
+}
+
+const rm = (n: number | null) => (n === null ? "" : `RM${n.toFixed(2)}`);
+
+/** What the customer is told about their slip, in their language. Mismatch / duplicate / unmatched leave it to the
+ *  seller ("will check"); nothing here says a slip is genuine or fake. `url`: the order's /track link when matched. */
+export function slipReply(m: Pick<MatchResult, "result" | "amount" | "expected">, lang: "ms" | "en", url: string | null): string {
+  const track = url ? (lang === "ms" ? `\nJejak: ${url}` : `\nTrack: ${url}`) : "";
+  if (m.result === "matched")
+    return (lang === "ms" ? `Bayaran ${rm(m.amount)} diterima, terima kasih!` : `Payment ${rm(m.amount)} received, thank you!`) + track;
+  if (m.result === "mismatch")
+    return lang === "ms"
+      ? `Terima kasih, slip ${rm(m.amount)} diterima tapi jumlah tempahan ${rm(m.expected)}. Kami akan semak dulu ye.`
+      : `Thanks, we got a slip for ${rm(m.amount)} but the order total is ${rm(m.expected)}. We'll check and get back to you.`;
+  if (m.result === "duplicate")
+    return lang === "ms" ? "Slip ini sudah pernah dihantar sebelum ini. Kami akan semak dulu ye."
+      : "This slip was sent before. We'll check and get back to you.";
+  return lang === "ms" ? `Terima kasih, slip ${rm(m.amount)} diterima. Kami akan padankan dengan tempahan anda.`
+    : `Thanks, we got your slip for ${rm(m.amount)}. We'll match it to your order.`;
+}
+
+/** The slip result as a draft reply to the customer (sent only on the seller's tap; through the bot for Telegram).
+ *  `replyTo`: the customer's slip message; a draft already answering it gets this text instead of a second draft. */
+export async function draftSlipReply(q: Query, shopId: string, customerId: string, m: MatchResult, replyTo: string | null): Promise<string> {
+  const c = (await q.query<{ said: string | null; lang: string; token: string | null }>(`
+    select (select string_agg(text, ' ') from (select text from messages where customer_id = $2 and direction = 'in'
+             order by sent_at desc limit 5) x) as said,
+           s.language as lang, (select track_token::text from orders where id = $3 and shop_id = $1) as token
+    from shops s where s.id = $1`, [shopId, customerId, m.order_id])).rows[0];
+  const lang = textLang(c?.said ?? "") ?? (c?.lang === "en" ? "en" : "ms");
+  const text = slipReply(m, lang, m.result === "matched" && c?.token ? trackUrl(c.token) : null);
+  const upd = replyTo
+    ? (await q.query(`update messages set text = $3 where reply_to = $1 and shop_id = $2 and direction = 'out' and status = 'draft'
+        returning id`, [replyTo, shopId, text])).rows
+    : [];
+  if (!upd.length)
+    await q.query(`insert into messages (shop_id, customer_id, direction, channel, text, sent_at, status, reply_to)
+      select $1, c.id, 'out', c.channel, $3, now(), 'draft', $4 from customers c where c.id = $2 and c.shop_id = $1`,
+    [shopId, customerId, text, replyTo]);
+  return text;
 }

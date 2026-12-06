@@ -129,6 +129,7 @@ const dict = {
   "slip.slip": { ms: "slip", en: "slip" },
   "slip.order": { ms: "tempahan", en: "order" },
   "slip.duplicate_why": { ms: "Slip ini sudah pernah dihantar.", en: "This slip was already sent before." },
+  "slip.drafted": { ms: "Balasan untuk pelanggan sedia di bawah: tekan Lulus untuk hantar melalui Telegram.", en: "A reply for the customer is ready below: tap Approve to send it through Telegram." },
   "slip.unmatched_why": { ms: "Tiada tempahan belum bayar untuk pelanggan ini.", en: "No unpaid order for this customer." },
   "csv.skipped": { ms: "sudah ada, dilangkau.", en: "already in, skipped." },
   "csv.empty": { ms: "Tiada baris pesanan dalam fail ini.", en: "No order rows in this file." },

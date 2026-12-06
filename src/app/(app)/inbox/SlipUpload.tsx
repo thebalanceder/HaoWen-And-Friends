@@ -43,7 +43,7 @@ export function SlipUpload({ lang, shopId, customerId }: { lang: Lang; shopId: s
         });
         const r = await res.json();
         if (!res.ok) return setNote(r.error ?? s("paste.error"));
-        setNote(result(r as MatchResult, s));
+        setNote(result(r as MatchResult, s) + (r.drafted ? ` ${s("slip.drafted")}` : ""));
         router.refresh();
       } catch (e) {
         console.error("slip: request failed", e);
