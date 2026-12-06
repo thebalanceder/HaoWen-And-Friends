@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
+import { findBotToken } from "./botToken";
 
 export const BOT_TEXT_KEYS = ["ask_name", "welcome", "menu_header", "order_received"] as const;
 export type BotTextKey = (typeof BOT_TEXT_KEYS)[number];
@@ -64,9 +65,6 @@ export async function shopBot(db: Db, shopId: string): Promise<ShopBot | null> {
   return rows[0] ?? null;
 }
 
-// BotFather tokens look like 123456789:AA...; checking the shape keeps anything else out of the API URL.
-const TOKEN = /^\d{5,15}:[\w-]{30,60}$/;
-
 type Fetch = typeof fetch;
 async function call<T>(f: Fetch, token: string, method: string, body?: unknown): Promise<T> {
   const res = await f(`https://api.telegram.org/bot${token}/${method}`, {
@@ -91,8 +89,8 @@ export async function connectShopBot(
   site: string,
   f: Fetch = fetch,
 ): Promise<ConnectResult> {
-  const token = rawToken.trim();
-  if (!TOKEN.test(token)) return { ok: false, error: "bad_token" };
+  const token = findBotToken(rawToken);
+  if (!token) return { ok: false, error: "bad_token" };
   const taken = (await db.query(`select 1 from shop_bots where bot_token = $1 and shop_id <> $2`, [token, shopId])).rows;
   if (taken.length) return { ok: false, error: "taken" };
   let me: { username?: string; first_name?: string };

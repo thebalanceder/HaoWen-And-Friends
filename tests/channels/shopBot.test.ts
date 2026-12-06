@@ -11,6 +11,7 @@ import {
 import {
   handleTelegramUpdate, menuText, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
 } from "@/lib/channels/telegram";
+import { findBotToken } from "@/lib/channels/botToken";
 import type { ProcessResult } from "@/lib/schemas";
 
 const SHOP = "a0000000-0000-4000-8000-000000000001";
@@ -72,6 +73,17 @@ describe("per-shop Telegram bots", () => {
     expect(bot).toMatchObject({ bot_token: TOKEN, bot_username: "KakAinaBot", bot_name: "Kak Aina Kuih" });
     expect(hook.secret_token).toBe(bot!.webhook_secret);
     expect(bot!.webhook_secret).toMatch(/^[0-9a-f]{48}$/);
+  });
+
+  it("finds the token inside BotFather's whole reply, and only an exact single token", async () => {
+    const reply = `Done! Congratulations on your new bot.\nUse this token to access the HTTP API:\n${TOKEN}\nKeep your token secure.`;
+    expect(findBotToken(reply)).toBe(TOKEN);
+    expect(findBotToken(`${TOKEN} ${TOKEN.replace("1234", "9999")}`)).toBeNull(); // two tokens: ambiguous
+    expect(findBotToken(`${TOKEN}/../getMe`)).toBe(TOKEN); // only the bare token ever comes back
+    expect(findBotToken("123456789:short")).toBeNull();
+    const api = telegramApi();
+    expect(await connectShopBot(db, SHOP, reply, "https://k", api.f)).toMatchObject({ ok: true });
+    expect((await shopBot(db, SHOP))!.bot_token).toBe(TOKEN);
   });
 
   it("connect refuses a malformed or rejected token, a bot used by another shop, and a failed setWebhook", async () => {
