@@ -64,12 +64,15 @@ export async function sendTelegram(chatId: string, text: string, token: string =
   return res.json();
 }
 
-/** The sender for a shop: its own bot when connected, else the shared bot. For order updates and approvals.
- *  shortcut: a customer who only ever wrote to the shared bot cannot be reached through the shop's new own bot;
- *  record the bot per customer if sellers switch bots mid-way. */
+/** The sender for a shop's customers, for order updates and approvals: back through the bot the customer last wrote
+ *  to (customers.telegram_bot); the shop's own bot when connected and the customer has not used the shared one. */
 export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string) => Promise<unknown>> {
   const token = (await shopBot(db, shopId))?.bot_token;
-  return (chatId, text) => sendTelegram(chatId, text, token);
+  // read up front: callers send inside a transaction, and a query on `db` there would wait on it
+  // shortcut: all of the shop's shared-bot chats in one set; fine for home-shop sizes, filter by chat if a shop gets thousands
+  const shared = new Set((await db.query<{ chat: string }>(
+    `select channel_ref as chat from customers where shop_id = $1 and channel = 'telegram' and telegram_bot = 'shared'`, [shopId])).rows.map((r) => r.chat));
+  return (chatId, text) => sendTelegram(chatId, text, shared.has(chatId) ? undefined : token);
 }
 
 /** Send `text` to a shop's Telegram customer through the right bot. */
@@ -94,6 +97,8 @@ export type TelegramDeps = {
   send?: (chatId: string, text: string, extra?: SendExtra) => Promise<unknown>;
   process?: (shopId: string, msg: NormalizedMessage, db: Db) => Promise<ProcessResult>;
   downloadPhoto?: (fileId: string) => Promise<string>;
+  /** Which bot the update came through; recorded on the customer so replies go back the same way. */
+  bot?: "shared" | "own";
 };
 
 export type TelegramOutcome =
@@ -145,10 +150,10 @@ export async function handleTelegramUpdate(
 
   const customer = (
     await db.query<{ id: string; display_name: string }>(
-      `insert into customers (shop_id, display_name, channel, channel_ref) values ($1, '', 'telegram', $2)
-       on conflict (shop_id, channel, channel_ref) do update set display_name = customers.display_name
+      `insert into customers (shop_id, display_name, channel, channel_ref, telegram_bot) values ($1, '', 'telegram', $2, $3)
+       on conflict (shop_id, channel, channel_ref) do update set telegram_bot = coalesce($3, customers.telegram_bot)
        returning id, display_name`,
-      [shopId, chatId],
+      [shopId, chatId, deps.bot ?? null],
     )
   ).rows[0];
 
@@ -305,7 +310,7 @@ export async function receiveTelegramUpdate(
     await (deps.send ?? sendTelegram)(chatId, shopInfo(shop?.name ?? "", shopId));
     if (isShop) return { kind: "shop_info", shop_id: shopId };
   }
-  return handleTelegramUpdate(shopId, update, db, deps);
+  return handleTelegramUpdate(shopId, update, db, { bot: "shared", ...deps });
 }
 
 export const shopInfo = (shop: string, shopId: string) =>
@@ -333,6 +338,7 @@ export async function receiveShopBotUpdate(
   return handleTelegramUpdate(shopId, update, db, {
     send: (chatId, text, extra) => sendTelegram(chatId, text, token, extra),
     downloadPhoto: (fileId) => photoDataUrl(fileId, token),
+    bot: "own",
     ...deps,
   });
 }

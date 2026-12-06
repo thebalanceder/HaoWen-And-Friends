@@ -11,7 +11,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusChip, toneClass } from "@/components/StatusChip";
 import { serverDb } from "@/lib/serverDb";
 import { t, type Lang, type StringKey } from "@/lib/strings";
-import { emailReady, noticeText, STAGES, type Stage, type Track } from "@/lib/tracker";
+import { pickupText } from "@/lib/replies";
+import { emailReady, noticeText, pickupPlace, STAGES, type Stage, type Track } from "@/lib/tracker";
 import { AutoRefresh } from "../inbox/AutoRefresh";
 import { pickup, rm } from "../inbox/format";
 import { RetryButton } from "../inbox/RetryButton";
@@ -35,7 +36,7 @@ async function load(shopId: string) {
 }
 
 /** What every card needs to offer a status notice. */
-type Ctx = { lang: Lang; shop: string; origin: string; emailOn: boolean };
+type Ctx = { lang: Lang; shop: string; origin: string; emailOn: boolean; place: string | null };
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
   const lang = toLang((await cookies()).get(LANG_COOKIE)?.value);
@@ -43,7 +44,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const data = await load(await currentShopId());
   const h = await headers();
   const ctx: Ctx = {
-    lang, shop: data?.shop ?? "", emailOn: emailReady(),
+    lang, shop: data?.shop ?? "", emailOn: emailReady(), place: pickupPlace(data?.facts ?? []),
     origin: `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000"}`,
   };
   const want = (await searchParams).stage;
@@ -159,12 +160,16 @@ function TrackChip({ track, lang }: { track: Track; lang: Lang }) {
 
 function OrderNotify({ order, ctx }: { order: OrderView; ctx: Ctx }) {
   const url = `${ctx.origin}/track/${order.trackToken}`;
+  const ready = { // the collect reminder: what, how much, paid or not, where and when (DB values)
+    items: order.lines.map((l) => `${l.qty} × ${l.item}`).join(", "), total: order.total, paid: order.payStatus === "paid",
+    place: ctx.place, pickup: order.pickupAt ? pickupText(order.pickupAt, order.lang) : null,
+  };
   return (
     <Notify
       key={`${order.id}-${order.track}`} // a new step starts a fresh message
       orderId={order.id} channel={order.notice} phone={order.phone} emailReady={ctx.emailOn} lang={ctx.lang}
       link={url} // the same link the notice carries: one per order (#207)
-      text={noticeText({ customer: order.customer, shop: ctx.shop, track: order.track, url }, ctx.lang)}
+      text={noticeText({ customer: order.customer, shop: ctx.shop, track: order.track, url, ready }, order.lang)} // the customer's language
     />
   );
 }
