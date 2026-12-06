@@ -68,11 +68,11 @@ export async function sendTelegram(chatId: string, text: string, token: string =
  *  to (customers.telegram_bot); the shop's own bot when connected and the customer has not used the shared one. */
 export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string) => Promise<unknown>> {
   const token = (await shopBot(db, shopId))?.bot_token;
-  return async (chatId, text) => {
-    const via = (await db.query<{ telegram_bot: string | null }>(
-      `select telegram_bot from customers where shop_id = $1 and channel = 'telegram' and channel_ref = $2`, [shopId, chatId])).rows[0]?.telegram_bot;
-    return sendTelegram(chatId, text, via === "shared" ? undefined : token);
-  };
+  // read up front: callers send inside a transaction, and a query on `db` there would wait on it
+  // shortcut: all of the shop's shared-bot chats in one set; fine for home-shop sizes, filter by chat if a shop gets thousands
+  const shared = new Set((await db.query<{ chat: string }>(
+    `select channel_ref as chat from customers where shop_id = $1 and channel = 'telegram' and telegram_bot = 'shared'`, [shopId])).rows.map((r) => r.chat));
+  return (chatId, text) => sendTelegram(chatId, text, shared.has(chatId) ? undefined : token);
 }
 
 /** Send `text` to a shop's Telegram customer through the right bot. */
