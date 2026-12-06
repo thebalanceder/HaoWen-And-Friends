@@ -95,10 +95,11 @@ describe("drafts that offer a suggestion", () => {
     expect(d.text).toMatch(/RM\d+\.\d\d/);
   });
 
-  it("repeat customer's new order adds one 'nak tambah' line; a new customer's does not", async () => {
-    const { d } = await send(AYU, "Gina", [{ item: "jeans", qty: 1 }]);
+  it("repeat customer's new order adds one 'nak tambah' line, never an item she already has (U2); a new customer's does not", async () => {
+    const { d } = await send(AYU, "Gina", [{ item: "jeans", qty: 1 }]); // Gina's open order: tudung sarung + slack
     expect(d.text.startsWith(base.ai.draft)).toBe(true);
-    expect(d.text).toMatch(/Nak tambah (Tudung sarung hitam|Seluar slack kelabu) \(RM/);
+    expect(d.text).toMatch(/\nNak tambah .+ \(RM\d+\.\d\d\)\?$/);
+    expect(d.text).not.toMatch(/Tudung sarung hitam|Seluar slack kelabu|Jeans|\/ Add/);
     expect((await send(AYU, "Zed", [{ item: "jeans", qty: 1 }])).d.text).toBe(base.ai.draft);
   });
 });
