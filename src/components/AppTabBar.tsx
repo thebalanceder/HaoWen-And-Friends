@@ -134,7 +134,7 @@ export function AppShell({
         {/* top bar below 1024: shop, status pill, links out, language */}
         <header className="flex min-h-16 items-center gap-3 border-b border-hairline px-4 lg:hidden">
           <ShopMark name={shopName} />
-          <p className="min-w-0 truncate font-semibold">{shopName}</p>
+          <p className="min-w-0 line-clamp-2 leading-tight font-semibold">{shopName}</p>
           <button
             type="button"
             onClick={() => setStatus(next.id)}

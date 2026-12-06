@@ -206,6 +206,8 @@ const dict = {
   "plan.buy_empty": { ms: "Bahan dalam pantri dah cukup.", en: "The pantry has enough." },
   "plan.no_pickup": { ms: "tempahan tiada tarikh ambil dan tak dikira.", en: "orders have no pickup date and are left out." },
   "plan.over_capacity": { ms: "tempahan melebihi had harian dan tidak dikira.", en: "orders are over the daily capacity and are not counted." },
+  "plan.over_capacity_one": { ms: "tempahan melebihi had harian dan tidak dikira.", en: "order is over the daily capacity and is not counted." },
+  "plan.pending_review_one": { ms: "tempahan menunggu semakan dan belum dikira.", en: "order is waiting for review and is not counted yet." },
   "plan.pending_review": { ms: "tempahan menunggu semakan dan belum dikira.", en: "orders are waiting for review and are not counted yet." },
   "reason.ambiguous_order": { ms: "Ada lebih dari satu tempahan. Pilih yang betul.", en: "More than one order fits. Pick the right one." },
   "reason.no_open_order": { ms: "Tiada tempahan aktif untuk diubah.", en: "No open order to change." },

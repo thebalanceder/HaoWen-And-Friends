@@ -206,13 +206,13 @@ function Summary({ plan, lang, isToday }: { plan: PlanResult; lang: Lang; isToda
           {plan.pending_review > 0 ? (
             <p role="status" className="mt-2 flex items-start gap-2 border-t border-hairline pt-3 text-sm">
               <Icon name="eye" className="mt-0.5 size-4 shrink-0 text-look" />
-              <span><b className="tabular-nums">{plan.pending_review}</b> {s("plan.pending_review")}</span>
+              <span><b className="tabular-nums">{plan.pending_review}</b> {s(plan.pending_review === 1 ? "plan.pending_review_one" : "plan.pending_review")}</span>
             </p>
           ) : null}
           {plan.over_capacity > 0 ? (
             <p role="status" className="mt-2 flex items-start gap-2 border-t border-hairline pt-3 text-sm">
               <Icon name="warn" className="mt-0.5 size-4 shrink-0 text-look" />
-              <span><b className="tabular-nums">{plan.over_capacity}</b> {s("plan.over_capacity")}</span>
+              <span><b className="tabular-nums">{plan.over_capacity}</b> {s(plan.over_capacity === 1 ? "plan.over_capacity_one" : "plan.over_capacity")}</span>
             </p>
           ) : null}
         </div>
