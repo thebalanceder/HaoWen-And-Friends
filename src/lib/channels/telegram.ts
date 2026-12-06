@@ -8,6 +8,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Db } from "../orders";
 import { cancelOrder } from "../orderActions";
+import { draftSlipReply, matchPayment, readSlip, slipHash, type PaymentResult, type SlipRead } from "../payments";
 import { processMessage } from "../process";
 import { approveDraft, pickupText, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
@@ -74,12 +75,15 @@ export async function sendTelegram(chatId: string, text: string, token: string =
   return res.json();
 }
 
-/** The sender for a shop: its own bot when connected, else the shared bot. For order updates and approvals.
- *  shortcut: a customer who only ever wrote to the shared bot cannot be reached through the shop's new own bot;
- *  record the bot per customer if sellers switch bots mid-way. */
+/** The sender for a shop's customers, for order updates and approvals: back through the bot the customer last wrote
+ *  to (customers.telegram_bot); the shop's own bot when connected and the customer has not used the shared one. */
 export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string) => Promise<unknown>> {
   const token = (await shopBot(db, shopId))?.bot_token;
-  return (chatId, text) => sendTelegram(chatId, text, token);
+  // read up front: callers send inside a transaction, and a query on `db` there would wait on it
+  // shortcut: all of the shop's shared-bot chats in one set; fine for home-shop sizes, filter by chat if a shop gets thousands
+  const shared = new Set((await db.query<{ chat: string }>(
+    `select channel_ref as chat from customers where shop_id = $1 and channel = 'telegram' and telegram_bot = 'shared'`, [shopId])).rows.map((r) => r.chat));
+  return (chatId, text) => sendTelegram(chatId, text, shared.has(chatId) ? undefined : token);
 }
 
 /** Send `text` to a shop's Telegram customer through the right bot. */
@@ -104,6 +108,9 @@ export type TelegramDeps = {
   send?: (chatId: string, text: string, extra?: SendExtra) => Promise<unknown>;
   process?: (shopId: string, msg: NormalizedMessage, db: Db) => Promise<ProcessResult>;
   downloadPhoto?: (fileId: string) => Promise<string>;
+  readSlip?: (image: string) => Promise<SlipRead>;
+  /** Which bot the update came through; recorded on the customer so replies go back the same way. */
+  bot?: "shared" | "own";
 };
 
 export type TelegramOutcome =
@@ -114,7 +121,7 @@ export type TelegramOutcome =
   | { kind: "menu"; customer_id: string }
   | { kind: "cancel"; customer_id: string; step: "asked" | "cancelled" | "kept" | "requested" | "none" }
   | { kind: "shop_info"; shop_id: string }
-  | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean };
+  | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean; slip?: PaymentResult };
 
 // Names are echoed back in the welcome and shown in the UI: no control chars or line breaks.
 export const cleanName = (s: string) =>
@@ -156,10 +163,10 @@ export async function handleTelegramUpdate(
 
   const customer = (
     await db.query<{ id: string; display_name: string; bot_state: string | null }>(
-      `insert into customers (shop_id, display_name, channel, channel_ref) values ($1, '', 'telegram', $2)
-       on conflict (shop_id, channel, channel_ref) do update set display_name = customers.display_name
+      `insert into customers (shop_id, display_name, channel, channel_ref, telegram_bot) values ($1, '', 'telegram', $2, $3)
+       on conflict (shop_id, channel, channel_ref) do update set telegram_bot = coalesce($3, customers.telegram_bot)
        returning id, display_name, bot_state`,
-      [shopId, chatId],
+      [shopId, chatId, deps.bot ?? null],
     )
   ).rows[0];
 
@@ -224,7 +231,24 @@ export async function handleTelegramUpdate(
       console.error("telegram: order acknowledgement not sent", e);
     }
   }
-  return { kind: "message", customer_id: customer.id, result, acknowledged };
+  // a payment slip photo: matched in code like an in-app upload; the result waits as a draft for the seller's tap
+  let slip: PaymentResult | undefined;
+  if (msg.image && result.ai?.label === "payment") {
+    try {
+      const read = await (deps.readSlip ?? readSlip)(msg.image);
+      if (read.clear && read.amount !== null) {
+        const match = await matchPayment(db, {
+          shopId, customerId: customer.id, messageId: result.message_id, amount: read.amount,
+          reference: read.reference, paidOn: read.paid_on, imageHash: slipHash(msg.image),
+        });
+        await draftSlipReply(db, shopId, customer.id, match, result.message_id);
+        slip = match.result;
+      }
+    } catch (e) {
+      console.error("telegram: slip not matched", e); // the message stays in the inbox for the seller
+    }
+  }
+  return { kind: "message", customer_id: customer.id, result, acknowledged, ...(slip ? { slip } : {}) };
 }
 
 const rm = (n: number) => `RM${n.toFixed(2)}`;
@@ -389,7 +413,7 @@ export async function receiveTelegramUpdate(
     await (deps.send ?? sendTelegram)(chatId, shopInfo(shop?.name ?? "", shopId));
     if (isShop) return { kind: "shop_info", shop_id: shopId };
   }
-  return handleTelegramUpdate(shopId, update, db, deps);
+  return handleTelegramUpdate(shopId, update, db, { bot: "shared", ...deps });
 }
 
 export const shopInfo = (shop: string, shopId: string) =>
@@ -417,6 +441,7 @@ export async function receiveShopBotUpdate(
   return handleTelegramUpdate(shopId, update, db, {
     send: (chatId, text, extra) => sendTelegram(chatId, text, token, extra),
     downloadPhoto: (fileId) => photoDataUrl(fileId, token),
+    bot: "own",
     ...deps,
   });
 }

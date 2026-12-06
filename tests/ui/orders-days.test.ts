@@ -4,7 +4,7 @@ import type { OrderView } from "@/app/(app)/orders/orders";
 
 const o = (id: string, pickupAt: string | null, total: number): OrderView => ({
   id, customerId: "c", customer: id, pickupAt, status: "open", payStatus: "unpaid", changed: false, total, counted: true, lines: [], change: null, undo: null,
-  track: "received", trackToken: "t", notice: "whatsapp", phone: null,
+  track: "received", trackToken: "t", notice: "whatsapp", phone: null, lang: "ms",
 });
 
 describe("byPickupDay", () => {

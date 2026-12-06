@@ -153,6 +153,18 @@ describe("per-shop Telegram bots", () => {
     expect((await receiveTelegramUpdate(db, at(5, "/start"), SHOP, { send })).kind).toBe("asked_name");
   });
 
+  it("each customer remembers the bot they last wrote to, so replies go back through it", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const bot = async () => (await one<{ telegram_bot: string }>(
+      `select telegram_bot from customers where shop_id = $1 and channel_ref = '777001'`, [SHOP]))!.telegram_bot;
+    await receiveShopBotUpdate(db, SHOP, TOKEN, at(1, "/start"), { send });
+    expect(await bot()).toBe("own");
+    await receiveTelegramUpdate(db, at(2, "/start"), SHOP, { send });
+    expect(await bot()).toBe("shared");
+    await handleTelegramUpdate(SHOP, at(3, "hi"), db, { send, process: vi.fn() }); // no bot given: unchanged
+    expect(await bot()).toBe("shared");
+  });
+
   it("approved replies and order updates for a shop with its own bot go through that bot", async () => {
     await connectShopBot(db, SHOP, TOKEN, "https://k", telegramApi().f);
     const c = await one<{ id: string }>(
