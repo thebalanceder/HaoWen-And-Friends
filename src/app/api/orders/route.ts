@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(400, "Bad request");
   const b = parsed.data;
-  const own = await ownShop(b.shop);
+  const own = await ownShop(b.shop, false);
   if (!own) return fail(404, "Not your shop");
   const db = serverDb();
   try {

@@ -25,7 +25,7 @@ const UNREADABLE = "Couldn't read this slip. Type the amount in by hand, or try 
 export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(400, "Need shopId and a slip image");
-  const own = await ownShop(parsed.data.shopId);
+  const own = await ownShop(parsed.data.shopId, false);
   if (!own) return fail(404, "Not your shop");
   const body = parsed.data;
   const shopId = own.shop.id;
