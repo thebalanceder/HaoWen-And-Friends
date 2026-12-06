@@ -7,6 +7,8 @@ import { callJson } from "@/lib/ilmu";
 import { processMessage } from "@/lib/process";
 import { ProcessResult } from "@/lib/schemas";
 import { suggestItems } from "@/lib/suggest";
+import { notOnMenu } from "@/lib/orders";
+import { textLang } from "@/lib/replies";
 
 vi.mock("@/lib/ilmu", async (orig) => ({ ...(await orig<typeof import("@/lib/ilmu")>()), callJson: vi.fn() }));
 
@@ -88,11 +90,25 @@ describe("drafts that offer a suggestion", () => {
     expect(d.text).toMatch(/Tudung sarung hitam|Seluar slack kelabu/);
   });
 
-  it("unknown item -> a draft offering what the shop has", async () => {
+  it("unknown item -> a draft (never sent) saying it is not on the menu and listing what can be ordered, closest first", async () => {
     const { r, d } = await send(AYU, "Zed", [{ item: "baju kurung", qty: 1 }]);
     expect(r).toMatchObject({ status: "needs_review", review_reason: "unknown_item" });
-    expect(d.text).toMatch(/baju kurung/);
-    expect(d.text).toMatch(/RM\d+\.\d\d/);
+    expect(d.status).toBe("draft");
+    expect(d.text).toMatch(/^Maaf, baju kurung tiada dalam menu kami\. Yang ada: .+\. Nak order yang mana\?$/);
+    const db2 = await db.query<{ name: string; price: string; unit: string }>(
+      `select name, price, unit from items where shop_id = $1 and active and (stock_qty is null or stock_qty > 0)`, [AYU]);
+    for (const i of db2.rows.slice(0, 6)) expect(d.text).toContain(`${i.name} (RM${Number(i.price).toFixed(2)}) / ${i.unit}`);
+    expect(d.text).not.toContain("(RM0"); // nothing invented
+  });
+
+  it("not-on-menu draft follows the customer's language and puts the closest item first", async () => {
+    expect(textLang("can I order 2 baju kurung for tomorrow please")).toBe("en");
+    expect(textLang("kak nak 2 baju kurung esok ye")).toBe("ms");
+    expect(textLang("baju kurung")).toBeNull();
+    const en = await notOnMenu(db, AYU, ["tudung bawal"], "en");
+    expect(en).toMatch(/^Sorry, tudung bawal isn't on our menu\. We have: Tudung/);
+    expect(en).toMatch(/Which would you like to order\?$/);
+    expect(await notOnMenu(db, AYU, [], "ms")).toMatch(/^Maaf, item itu tiada dalam menu kami/);
   });
 
   it("repeat customer's new order adds one 'nak tambah' line, never an item she already has (U2); a new customer's does not", async () => {

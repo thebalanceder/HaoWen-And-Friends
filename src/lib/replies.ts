@@ -26,6 +26,16 @@ const money = (n: number) => `RM${n.toFixed(2)}`;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const wordsOf = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
+const EN_WORDS = new Set("i want the please can order for tomorrow thanks thank you my is how much have would like pick up what when cancel yes hi hello do we our to and of an any".split(" "));
+const MS_WORDS = new Set("nak saya boleh tak ada ye ya esok terima kasih berapa harga untuk dan kak sis dah mahu beli ambil batal tolong satu dua tiga ni tu je lagi pagi petang malam".split(" "));
+/** The language a customer wrote in, by common words; null when it can't tell (the caller falls back to the shop's). */
+export function textLang(text: string): Lang | null {
+  const words = wordsOf(text);
+  const en = words.filter((w) => EN_WORDS.has(w)).length;
+  const ms = words.filter((w) => MS_WORDS.has(w)).length;
+  return en > ms ? "en" : ms > en ? "ms" : null;
+}
+
 /** wa.me link to the customer with the reply filled in; null without a usable number. */
 export function waLink(phone: string | null | undefined, text: string): string | null {
   let digits = (phone ?? "").replace(/\D/g, "");
