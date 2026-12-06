@@ -9,10 +9,10 @@ export const fail = (status: number, error: string) => NextResponse.json({ error
 export async function ownShop(shopId: unknown, demoOnly = true) {
   if (typeof shopId !== "string" || !/^[0-9a-f-]{36}$/i.test(shopId)) return null;
   const db = await userDb();
-  const q = db.from("shops").select("id, name").eq("id", shopId);
+  const q = db.from("shops").select("id, name, business_type").eq("id", shopId);
   // the app's own routes (slips, orders, simulator) pass false: the seller's real shop, still RLS-scoped to them
   const { data } = await (demoOnly ? q.eq("is_demo", true) : q).maybeSingle();
-  return data ? { db, shop: data as { id: string; name: string } } : null;
+  return data ? { db, shop: data as { id: string; name: string; business_type: string } } : null;
 }
 
 /** The visitor's demo shops (never their real one), oldest name first. */
