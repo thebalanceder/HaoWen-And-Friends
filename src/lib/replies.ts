@@ -4,6 +4,7 @@
 // Nothing here sends anything: approve only records that the seller sent it (copy + wa.me happen on her phone).
 // Telegram customers are the exception: approveReply in channels/telegram.ts sends through the bot.
 import type { Query } from "./orders";
+import { trackUrl } from "./track";
 
 type Lang = "ms" | "en";
 type PricedItem = { name: string; aliases: string[]; unit: string; price: number };
@@ -41,8 +42,8 @@ export function repriceMentions(text: string, items: PricedItem[]): string {
 }
 
 const WORDS = {
-  ms: { total: "Jumlah", pickup: "Ambil", noPickup: "hari belum tetap", locale: "ms-MY" },
-  en: { total: "Total", pickup: "Pickup", noPickup: "day not set", locale: "en-MY" },
+  ms: { total: "Jumlah", pickup: "Ambil", noPickup: "hari belum tetap", track: "Jejak", locale: "ms-MY" },
+  en: { total: "Total", pickup: "Pickup", noPickup: "day not set", track: "Track", locale: "en-MY" },
 } as const;
 
 /** Pickup as drafts write it: "Isn, 7 Dis, 7:00 PG". Also the Telegram bot's order acknowledgement. */
@@ -54,10 +55,10 @@ export function pickupText(iso: string, lang: Lang): string {
   return d.toLocaleTimeString("en-GB", opts).startsWith("00:00") ? date : `${date}, ${time}`; // 00:00 = day only (tidyPickup)
 }
 
-/** "2 × Seri muka (kotak) = RM24.00" per line, then "Jumlah RM24.00 · Ambil Sab, 5 Dis, 10:00 PG". */
+/** "2 × Seri muka (kotak) = RM24.00" per line, then "Jumlah RM24.00 · Ambil Sab, 5 Dis, 10:00 PG", then the order's /track link. */
 async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<string | null> {
-  const lines = (await q.query<{ name: string; unit: string; price: string; qty: number; pickup_at: string | null }>(`
-    select i.name, i.unit, l.unit_price as price, l.qty, o.pickup_at::text as pickup_at
+  const lines = (await q.query<{ name: string; unit: string; price: string; qty: number; pickup_at: string | null; token: string }>(`
+    select i.name, i.unit, l.unit_price as price, l.qty, o.pickup_at::text as pickup_at, o.track_token::text as token
     from orders o join order_lines l on l.order_id = o.id join items i on i.id = l.item_id
     where o.id = $1 and o.status = 'open' order by i.name`, [orderId])).rows; // #192: an over-capacity draft says "full", no total
   if (!lines.length) return null;
@@ -67,10 +68,11 @@ async function orderSummary(q: Query, orderId: string, lang: Lang): Promise<stri
   return [
     ...lines.map((l) => `${l.qty} × ${l.name}${l.unit === "unit" ? "" : ` (${l.unit})`} = ${money(Number(l.price) * l.qty)}`),
     `${w.total} ${money(total)} · ${w.pickup} ${when}`,
+    `${w.track}: ${trackUrl(lines[0].token)}`,
   ].join("\n");
 }
 
-const SUMMARY_LINE = /^\s*(?:\d+\s*[×x]\s*.+=\s*RM\s*[\d.,]+|(?:Jumlah|Total)\s+RM\s*[\d.,]+\s*·.*)\s*$/i;
+const SUMMARY_LINE = /^\s*(?:\d+\s*[×x]\s*.+=\s*RM\s*[\d.,]+|(?:Jumlah|Total)\s+RM\s*[\d.,]+\s*·.*|(?:Jejak|Track):?\s*\S+\/track\/\S+)\s*$/i;
 /** Drop orderSummary-shaped lines. The DB adds them when a draft is shown, so an approved reply carries them and the
  *  model copies them from it (board #1: "2 × Karipap (bungkus) = RM18.00" failed checkDraft -> Needs a look). */
 export const stripSummary = (text: string) => text.split("\n").filter((l) => !SUMMARY_LINE.test(l)).join("\n").trim();

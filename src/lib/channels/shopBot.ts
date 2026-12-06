@@ -16,8 +16,8 @@ export const DEFAULT_BOT_TEXTS: BotTexts = {
   menu_header: "Menu {shop}:",
   order_received:
     // not a confirmation: the seller's approved draft is the one confirmation the customer gets (user test U9)
-    "Terima kasih {name}! Kami dah terima mesej pesanan awak / We got your order message:\n{items}\nJumlah / Total: {total}\nAmbil / Pickup: {pickup}\n" +
-    "Belum disahkan: penjual akan sahkan sekejap lagi. / Not confirmed yet: the seller will confirm shortly.",
+    "Terima kasih {name}! Pesanan diterima / Order received:\n{items}\nJumlah / Total: {total}\nAmbil / Pickup: {pickup}\n" +
+    "Penjual akan sahkan sekejap lagi. / The seller will confirm shortly.\nJejak / Track: {track}",
 };
 
 /** What a seller may save: known keys only, short texts. An empty text means "use the default". */

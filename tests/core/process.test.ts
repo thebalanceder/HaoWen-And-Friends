@@ -225,7 +225,8 @@ describe("processMessage", () => {
       expect(rows[0]).toBe("Baik kak, 2 kotak lapis ye");
       expect(rows[1]).toMatch(/^2 × Kuih lapis/);
       expect(rows[2]).toMatch(/^Jumlah RM20\.00/);
-      expect(rows[3]).toMatch(/^Nak tambah (?!Seri muka|Kuih lapis).+ \(RM\d+\.\d\d\)\?$/);
+      expect(rows[3]).toMatch(/^Jejak: \S+\/track\//);
+      expect(rows[4]).toMatch(/^Nak tambah (?!Seri muka|Kuih lapis).+ \(RM\d+\.\d\d\)\?$/);
       expect(text).not.toContain("/ Add");
     });
   });
@@ -610,12 +611,15 @@ describe("new-order confirmation drafts (board #1, live test finding 2)", () => 
   it("a model draft that copies the DB summary block is still a clean confirmation, not Needs a look (Kedai Ujian Tee)", async () => {
     // the live draft: the model copied the summary lines of an earlier approved reply it saw as a tone example
     const res = await order("Baik, 2 kotak seri muka dan karipap esok 9 pagi. Sila ambil.\n" +
-      "2 × Seri muka (kotak) = RM24.00\n1 × Karipap (10 pcs) = RM8.00\nJumlah RM32.00 · Ambil Rab, 2 Dis, 9:00 PG");
+      "2 × Seri muka (kotak) = RM24.00\n1 × Karipap (10 pcs) = RM8.00\nJumlah RM32.00 · Ambil Rab, 2 Dis, 9:00 PG\n" +
+      "Jejak: https://hao-wen-and-friends.vercel.app/track/0b5c2f6e-7c1d-4a43-9d39-3c4a1a3f2b10");
     expect(res).toMatchObject({ status: "processed", review_reason: null });
     expect(res.ai!.draft).toBe("Baik, 2 kotak seri muka dan karipap esok 9 pagi. Sila ambil.");
     const text = await shownFor(res.message_id!);
     expect(text).not.toContain("semak dulu");
     expect(text.match(/Jumlah RM32\.00/g)).toHaveLength(1); // the DB summary once, not the model's copy too
+    expect(text.match(/\/track\//g)).toHaveLength(1); // and one track link: this order's
+    expect(text).not.toContain("0b5c2f6e");
   });
 
   it("a draft that is only the summary block still leaves a confirmation to approve", async () => {

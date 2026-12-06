@@ -34,6 +34,13 @@ const WORDS: Record<Track, Record<Lang, string>> = {
 };
 export const trackWord = (t: Track, lang: Lang) => WORDS[t][lang];
 
+/** The live site, for links customers get. Vercel sets VERCEL_PROJECT_PRODUCTION_URL; SITE_URL overrides it. */
+export function siteUrl(): string {
+  const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return (process.env.SITE_URL || (prod ? `https://${prod}` : "http://localhost:3000")).replace(/\/$/, "");
+}
+export const trackUrl = (token: string) => `${siteUrl()}/track/${token}`;
+
 /** The editable notice the seller starts from. */
 export function noticeText(o: { customer: string; shop: string; track: Track; url: string }, lang: Lang): string {
   return lang === "ms"

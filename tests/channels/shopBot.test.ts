@@ -224,6 +224,8 @@ describe("per-shop Telegram bots", () => {
     // the seed picks up tomorrow 10:00 Malaysia time, so the date moves with the clock
     expect(reply).toContain(pickupText(`${new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10)}T10:00:00+08:00`, "ms")); // as drafts write it
     expect(reply).toMatch(/confirm/);
+    const token = (await one<{ t: string }>(`select track_token::text as t from orders where id = $1`, [processed.order_id]))!.t;
+    expect(reply).toContain(`/track/${token}`); // the customer's tracking link, from the order's own token
     // The seller's confirmation still waits for Approve: the auto reply is not a draft or a sent message.
     expect(await one(`select count(*)::int as n from messages where text = $1`, [reply])).toEqual({ n: 0 });
 
