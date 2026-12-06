@@ -10,6 +10,7 @@ import type { Db } from "../orders";
 import { cancelOrder } from "../orderActions";
 import { draftSlipReply, matchPayment, readSlip, slipHash, type PaymentResult, type SlipRead } from "../payments";
 import { processMessage } from "../process";
+import { reviewReply } from "../reviews";
 import { approveDraft, pickupText, type ReplyResult } from "../replies";
 import type { NormalizedMessage, ProcessResult } from "../schemas";
 import { trackUrl } from "../track";
@@ -77,13 +78,13 @@ export async function sendTelegram(chatId: string, text: string, token: string =
 
 /** The sender for a shop's customers, for order updates and approvals: back through the bot the customer last wrote
  *  to (customers.telegram_bot); the shop's own bot when connected and the customer has not used the shared one. */
-export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string) => Promise<unknown>> {
+export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string, extra?: SendExtra) => Promise<unknown>> {
   const token = (await shopBot(db, shopId))?.bot_token;
   // read up front: callers send inside a transaction, and a query on `db` there would wait on it
   // shortcut: all of the shop's shared-bot chats in one set; fine for home-shop sizes, filter by chat if a shop gets thousands
   const shared = new Set((await db.query<{ chat: string }>(
     `select channel_ref as chat from customers where shop_id = $1 and channel = 'telegram' and telegram_bot = 'shared'`, [shopId])).rows.map((r) => r.chat));
-  return (chatId, text) => sendTelegram(chatId, text, shared.has(chatId) ? undefined : token);
+  return (chatId, text, extra) => sendTelegram(chatId, text, shared.has(chatId) ? undefined : token, extra);
 }
 
 /** Send `text` to a shop's Telegram customer through the right bot. */
@@ -119,6 +120,7 @@ export type TelegramOutcome =
   | { kind: "welcomed"; customer_id: string; name: string }
   | { kind: "named"; customer_id: string; name: string }
   | { kind: "menu"; customer_id: string }
+  | { kind: "review"; customer_id: string }
   | { kind: "cancel"; customer_id: string; step: "asked" | "cancelled" | "kept" | "requested" | "none" }
   | { kind: "shop_info"; shop_id: string }
   | { kind: "message"; customer_id: string; result: ProcessResult; acknowledged: boolean; slip?: PaymentResult };
@@ -199,6 +201,7 @@ export async function handleTelegramUpdate(
     return { kind: "named", customer_id: customer.id, name: entered };
   }
 
+  if (!m.photo?.length && await reviewReply(db, customer, text, chatId, send)) return { kind: "review", customer_id: customer.id };
   const cancel = await botCancel(db, shopId, customer, text, m.photo?.length ? null : new Date(m.date * 1000).toISOString(), chatId, send);
   if (cancel) return cancel;
 
