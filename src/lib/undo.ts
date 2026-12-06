@@ -51,11 +51,15 @@ export async function undo(db: Db, shopId: string, activityId: number): Promise<
     if (row.before === null) {
       // undoing order_created: the order is cancelled (kept, never deleted)
       await tx.query(`update orders set status = 'cancelled' where id = $1`, [id]);
+    } else if (row.kind === "order_stage") {
+      // a status step only moved the stage: put it back and leave later changes (payment, lines) alone
+      await tx.query(`update orders set stage = $2 where id = $1`, [id, row.before.stage]);
     } else {
       // shortcut: restoring an older change overwrites later ones
+      // pay_status is never restored: no undoable action changes it, and a slip matched since must stay Paid
       await tx.query(`
         update orders o set pickup_at = b.pickup_at, payment_method = b.payment_method, status = b.status,
-          pay_status = b.pay_status, changed = b.changed, stage = coalesce(b.stage, o.stage)
+          changed = b.changed, stage = coalesce(b.stage, o.stage)
         from jsonb_populate_record(null::orders, $2::text::jsonb) b where o.id = $1`, [id, JSON.stringify(row.before)]);
       await tx.query(`delete from order_lines where order_id = $1`, [id]);
       await tx.query(`

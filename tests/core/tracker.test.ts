@@ -68,6 +68,14 @@ describe("status steps", () => {
     expect(await row(AINA_ORDER)).toMatchObject({ status: "open", stage: "received", track_token: token });
   });
 
+  it("undoing a status step moves the stage back only; a payment made after the step stays Paid", async () => {
+    await advanceOrder(db, KUIH, AINA_ORDER); // Preparing, still unpaid
+    await db.query(`update orders set pay_status = 'paid' where id = $1`, [AINA_ORDER]); // the slip matches
+    const step = await one<{ id: number }>(`select id from activity_log where kind = 'order_stage' and entity_id = $1`, [AINA_ORDER]);
+    await undo(db, KUIH, step.id);
+    expect(await one(`select stage, pay_status from orders where id = $1`, [AINA_ORDER])).toEqual({ stage: "received", pay_status: "paid" });
+  });
+
   it("refuses closed orders, other shops' orders and bad ids", async () => {
     await expect(advanceOrder(db, KUIH, AINA_CANCELLED)).rejects.toThrow();
     await expect(advanceOrder(db, KUIH, OTHER_ORDER)).rejects.toThrow();
