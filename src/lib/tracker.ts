@@ -85,18 +85,25 @@ export async function saveFormEmails(q: Query, shopId: string, rows: { sender?: 
         [shopId, r.sender, r.email]);
 }
 
-/** What the public /track/<token> page may show: shop name, and per order its items, pickup time and status.
- *  Nothing else about anyone (no names, phones, prices or ids). */
-export type TrackOrder = { pickupAt: string | null; track: Track; lines: { item: string; qty: number; unit: string }[] };
-export type TrackView = { shop: string; orders: TrackOrder[] };
+/** What the public /track/<token> page may show: shop name and the shop's own Telegram bot (its public @username),
+ *  and per order its items, pickup time, status, total and pay state. Nothing about anyone else (no names, phones or ids). */
+export type TrackOrder = {
+  pickupAt: string | null; track: Track; lines: { item: string; qty: number; unit: string }[];
+  total: number; pay: "unpaid" | "paid" | "check";
+};
+export type TrackView = { shop: string; bot: string | null; orders: TrackOrder[] };
 const RECENT_DAYS = 14; // a customer link lists live orders and ones created in the last two weeks
 
 /** `token`: an order's track_token (that one order) or a customer's (their recent orders at that shop, newest pickup last). */
 export async function loadTrack(q: Query, token: string): Promise<TrackView | null> {
   if (!UUID.test(token)) return null;
-  const { rows } = await q.query<{ id: string; shop: string; pickup_at: string | Date | null; status: string; stage: Stage; item: string | null; qty: number | null; unit: string | null }>(`
-    select o.id, s.name as shop, o.pickup_at, o.status, o.stage, i.name as item, l.qty, i.unit
+  const { rows } = await q.query<{
+    id: string; shop: string; bot: string | null; pickup_at: string | Date | null; status: string; stage: Stage; pay_status: TrackOrder["pay"];
+    item: string | null; qty: number | null; unit: string | null; unit_price: string | null;
+  }>(`
+    select o.id, s.name as shop, b.bot_username as bot, o.pickup_at, o.status, o.stage, o.pay_status, i.name as item, l.qty, i.unit, l.unit_price
     from orders o join shops s on s.id = o.shop_id join customers c on c.id = o.customer_id
+    left join shop_bots b on b.shop_id = o.shop_id
     left join order_lines l on l.order_id = o.id left join items i on i.id = l.item_id
     where o.track_token = $1
        or (c.track_token = $1 and (o.status in ('open', 'over_capacity') or o.created_at > now() - make_interval(days => $2)))
@@ -105,8 +112,13 @@ export async function loadTrack(q: Query, token: string): Promise<TrackView | nu
   const orders = new Map<string, TrackOrder>();
   for (const r of rows) {
     let o = orders.get(r.id);
-    if (!o) orders.set(r.id, (o = { pickupAt: r.pickup_at ? new Date(r.pickup_at).toISOString() : null, track: trackOf(r.status, r.stage), lines: [] }));
-    if (r.item && r.qty) o.lines.push({ item: r.item, qty: r.qty, unit: r.unit ?? "" });
+    if (!o) orders.set(r.id, (o = {
+      pickupAt: r.pickup_at ? new Date(r.pickup_at).toISOString() : null, track: trackOf(r.status, r.stage), lines: [], total: 0, pay: r.pay_status,
+    }));
+    if (r.item && r.qty) {
+      o.lines.push({ item: r.item, qty: r.qty, unit: r.unit ?? "" });
+      o.total += r.qty * Number(r.unit_price); // the order's own prices (copied at order time), as the drafts quote them
+    }
   }
-  return { shop: rows[0].shop, orders: [...orders.values()] };
+  return { shop: rows[0].shop, bot: rows[0].bot, orders: [...orders.values()] };
 }

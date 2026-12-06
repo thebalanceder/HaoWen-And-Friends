@@ -67,8 +67,11 @@ export function SlipUpload({ lang, shopId, customerId }: { lang: Lang; shopId: s
           e.target.value = ""; // the same file can be picked again
           if (f) upload(f);
         }}
-        className="min-h-11 cursor-pointer text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border file:border-muted file:bg-surface file:px-4 file:font-semibold file:text-text"
+        className="peer sr-only"
       />
+      <label htmlFor={ids.file} className="inline-flex min-h-11 w-fit cursor-pointer items-center rounded-control border border-muted bg-surface px-4 text-sm font-semibold text-text peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-disabled:cursor-default peer-disabled:opacity-45">
+        {s("upload.choose")}
+      </label>
       <label htmlFor={ids.amount} className="text-sm text-muted">{s("slip.amount")}</label>
       <input
         id={ids.amount}

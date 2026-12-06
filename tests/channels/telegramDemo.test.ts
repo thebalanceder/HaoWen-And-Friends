@@ -1,5 +1,6 @@
 // Try demo, Telegram mode: the real adapter runs, the bot's replies are captured (never sent), and the fake chat id
 // is stable per demo shop. processMessage is mocked; DB is PGlite.
+import { pickupText } from "@/lib/replies";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,8 +52,9 @@ describe("Try demo Telegram", () => {
     // The seeded order came from this message, so the bot acknowledges it right away (items, total, pickup).
     expect(c).toMatchObject({ outcome: { kind: "message", result: processed, acknowledged: true } });
     // the seed picks up tomorrow 10:00 Malaysia time, so the date moves with the clock
-    const tomorrow = new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10).split("-").reverse().join("/");
-    expect(c.replies).toEqual([expect.stringMatching(new RegExp(String.raw`Aina[\s\S]*RM28\.00[\s\S]*${tomorrow} 10:00`))]);
+    const tomorrow = pickupText(`${new Date(Date.now() + 8 * 3600e3 + 864e5).toISOString().slice(0, 10)}T10:00:00+08:00`, "ms"); // as drafts write it
+    expect(c.replies).toEqual([expect.stringMatching(/Aina[\s\S]*RM28\.00/)]);
+    expect(c.replies[0]).toContain(tomorrow);
     expect(process.mock.calls[0][1]).toMatchObject({
       sender: String(demoChatId(SHOP)), channel: "telegram", text: "nak 2 kotak seri muka esok", sent_at: now.toISOString(),
     });
