@@ -15,12 +15,14 @@ KedaiAgent turns a night of messy WhatsApp and Telegram orders into one clear sc
 [![Built on ILMU](https://img.shields.io/badge/AI-ILMU-F2B33D?style=flat-square)](https://api.ilmu.ai)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111?style=flat-square)](https://nextjs.org)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres-1F6B4A?style=flat-square)](https://supabase.com)
-[![Tests](https://img.shields.io/badge/tests-462_passing-1F6B4A?style=flat-square)](#quality)
+[![Tests](https://img.shields.io/badge/tests-470%2B-1F6B4A?style=flat-square)](#quality)
 [![ILMUcode: Jom Bina](https://img.shields.io/badge/ILMUcode-Jom_Bina_2026-B4441F?style=flat-square)](#built-for-ilmucode-jom-bina)
 
 **[Try the live demo →](https://hao-wen-and-friends.vercel.app/demo)** No sign-up. Your own private demo shop in seconds.
 
-[The problem](#the-problem) · [What it does](#what-it-does) · [How it works](#how-a-night-works) · [Why KedaiAgent](#why-kedaiagent) · [Architecture](#architecture) · [Floorplan](#floorplan-the-map-of-the-app) · [Run it](#run-it-yourself)
+**[📘 Read the workflow guide (PDF)](docs/KedaiAgent-Workflow-Guide.pdf)** One order followed from setup to review, with screenshots.
+
+[The problem](#the-problem) · [What it does](#what-it-does) · [Screenshots](#screenshots) · [How it works](#how-a-night-works) · [Why KedaiAgent](#why-kedaiagent) · [Architecture](#architecture) · [Floorplan](#floorplan-the-map-of-the-app) · [Run it](#run-it-yourself)
 
 </div>
 
@@ -45,18 +47,86 @@ Open the app and you land on **Tonight**, not on a wall of messages.
 
 | | |
 |---|---|
-| **📥 Every chat in one inbox** | Paste chats, drop a WhatsApp screenshot, import a chat export (.txt) or a Google Form CSV, or let customers order through a Telegram bot. All of it goes into one inbox. |
+| **📥 Every chat in one inbox** | Paste chats, drop a WhatsApp screenshot, import a chat export (.txt) or a Google Form CSV, or let customers order through Telegram (the shared KedaiAgent bot or the seller's own bot). All of it goes into one inbox. |
+| **🤖 A Telegram bot for your shop** | Customers tap **Menu** and get each item with its photo and price, then order in their own words. The bot confirms "order received, not confirmed yet" at once, and a customer can cancel with one tap while the order is only Received. Bot texts (greeting, menu header, order received) are the seller's own. |
 | **🏷️ Every message sorted** | Order, change, cancel, payment, question, complaint. You can correct a label with one tap. |
 | **🔁 Changes, not duplicates** | "Tukar jadi 3", "tambah 1" and "cancel yang semalam" update the customer's existing order, shown as a before/after. |
 | **🧾 Tonight's plan with profit** | What to make for tomorrow's pickups, a shopping list worked out from your recipes minus your pantry (or reserved vs left stock and a restock list), plus revenue, cost and profit. |
 | **💬 Replies in your tone** | A draft reply for every message that needs one, with prices, dates and stock taken from your shop data. You approve, edit or discard each one. |
-| **💸 Payment slips matched** | Slips are read and matched to orders. Wrong amounts and duplicate slips are flagged. It never claims a slip is "fake". |
-| **👀 Needs a look** | Unclear messages, unknown items and missing pickup dates go here. KedaiAgent doesn't guess. |
+| **📦 Order tracking** | Every order has a public `/track` link: items, total, Paid/Unpaid and a Received → Preparing → Ready → Collected bar. One tap moves an order to the next step (with Undo), and the customer is told in their own language, through the bot they used or a WhatsApp link. "Ready for pickup" is a collect reminder with place, time and amount due. |
+| **💸 Payment slips matched** | Slips sent to the bot or uploaded in the app are read and matched to orders: Matched, Mismatch, Duplicate or Unmatched. The "payment received" reply waits as a draft. It never claims a slip is "fake". |
+| **⭐ Reviews** | After Collected, the bot asks once for 1–5 stars and an optional comment. Stats and the customer page show the average and recent reviews. |
+| **👀 Needs a look** | Unclear messages, unknown items, missing pickup dates and late cancel requests (Accept cancel) go here. An item not on the menu gets a draft listing what can be ordered, with menu prices. KedaiAgent doesn't guess. |
 | **⏰ Almost-missed sales** | Questions left unanswered for 3 hours are listed, so "ada lagi tak?" doesn't go cold. |
 | **↩️ Undo everything** | Every change is logged and can be undone. The only exception is a reply that was already sent. |
-| **🗣️ Set up by chatting** | Describe your shop in BM or English, or snap your price list. Nothing is saved until you tap Save. |
+| **🗣️ Set up by chatting** | Describe your shop in BM or English, or snap your price list. Nothing is saved until you tap Save. Add a photo per menu item later in Shop. |
+| **🌐 BM or English** | The app switches with one tap, and drafts and notices follow the language the customer wrote in. |
 
 The app works for made-to-order sellers (kuih, cakes, catering) and sell-from-stock sellers (bundles, merch, frozen food). The plan adjusts to the type of shop.
+
+## Screenshots
+
+From the live app (test shop "Dapur Tee Test", all customers made up). The [workflow guide](docs/KedaiAgent-Workflow-Guide.pdf) walks through every one of these screens in order.
+
+<p align="center">
+  <img src="docs/images/screens/tonight-desktop.png" alt="Tonight on desktop: profit for today, revenue, cost and orders, tonight's batch, and reply drafts waiting for approval" width="820">
+  <br><sub><b>Tonight.</b> Profit after ingredient cost, what to make, and the replies waiting for your tap.</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="33%" valign="top" align="center">
+      <img src="docs/images/screens/tonight-phone.png" alt="Tonight on a phone: profit tomorrow RM39.00, cost and profit bar, orders waiting for review and over capacity" width="240">
+      <br><sub><b>Tonight on a phone.</b> Orders waiting for review or over capacity are not counted.</sub>
+    </td>
+    <td width="33%" valign="top" align="center">
+      <img src="docs/images/screens/inbox-phone.png" alt="Inbox on a phone: customers with Order and Needs a look labels" width="240">
+      <br><sub><b>Inbox.</b> Every message labelled; unclear ones marked Needs a look.</sub>
+    </td>
+    <td width="33%" valign="top" align="center">
+      <img src="docs/images/screens/orders-phone.png" alt="Orders on a phone: orders grouped by pickup day with status chips and a one-tap next step" width="240">
+      <br><sub><b>Orders.</b> One tap to the next step, then tell the customer.</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/images/screens/draft-reply.png" alt="A draft reply with the order line, total, pickup time and tracking link, and Approve and send, Edit and Discard buttons">
+      <br><sub><b>A draft reply.</b> Prices and total from the menu, plus the tracking link. Nothing goes out without Approve.</sub>
+    </td>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/images/screens/send-status.png" alt="After marking an order Ready for pickup, an editable message to the customer with a Send on Telegram button">
+      <br><sub><b>Tell the customer.</b> A status notice in their language, sent through the bot they used.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/images/screens/telegram-menu.jpg" alt="Telegram bot sending each menu item as a photo with its price, then the text menu">
+      <br><sub><b>The shop's Telegram bot.</b> Menu with photos and prices from the database.</sub>
+    </td>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/images/screens/telegram-order-cancel.jpg" alt="Telegram chat: customer orders 2 boxes of karipap, bot confirms receipt, customer cancels with one tap">
+      <br><sub><b>Order and cancel in the bot.</b> Instant "received" note; one-tap cancel while Received.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/images/screens/track-page.png" alt="Public order tracking page: shop name, pickup time, items, total, Paid, and the Received to Collected stage bar" width="300">
+      <br><sub><b>The customer's tracking page.</b> No sign-in needed.</sub>
+    </td>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/images/screens/stats.png" alt="Stats: revenue, orders, pickups, needs a look, unpaid, AI cost per message and accuracy, and customer reviews">
+      <br><sub><b>Stats.</b> Revenue, unpaid, AI cost and accuracy per message, and customer reviews.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/screens/demo.png" alt="The demo page: a simulated customer phone on the left and the seller's Tonight dashboard on the right" width="820">
+  <br><sub><b>The demo.</b> Type as a customer on the fake phone and watch the seller's side update.</sub>
+</p>
 
 ## How a night works
 
@@ -71,6 +141,8 @@ flowchart LR
     E --> H["✍️ Draft reply<br/>in her tone"]
     H --> I["👆 She taps Approve"]
     I --> J["📤 Sent<br/>Telegram · WhatsApp link"]
+    J --> K["📦 Status + /track link<br/>Received → Ready → Collected"]
+    K --> L["⭐ Review<br/>stars after Collected"]
 ```
 
 1. **Messages come in** from wherever she already sells.
@@ -78,6 +150,9 @@ flowchart LR
 3. **Code applies it** to her orders. Business rules live in code, not in the AI: menu matching, prices, changes, capacity, stock and payment matching.
 4. **Tonight updates live** with the plan, the shopping list, profit, the replies to approve and the things that need a look.
 5. **She taps Approve.** Only then does a reply leave the app.
+6. **She moves the order along** (Preparing, Ready, Collected). The customer follows it on the `/track` page and gets a notice at each step, then a request for stars once it is collected.
+
+The bot sends a few fixed messages by itself: the menu, the "order received, not confirmed yet" note, cancel steps and the review request. Every other reply is a draft she approves.
 
 ## Why KedaiAgent
 
@@ -101,7 +176,7 @@ flowchart LR
 
 ### Product rules (built into the code)
 
-1. No message is sent without the seller's tap.
+1. No reply is sent without the seller's tap. (The bot's fixed menu, receipt, cancel and review messages are the only exceptions.)
 2. Prices, dates and availability in replies always match the database.
 3. No customer's data ever appears in another customer's message.
 4. Unclear messages go to "needs a look". Nothing is guessed.
@@ -115,6 +190,7 @@ flowchart LR
 
 - You get **your own private copy** of a demo shop, so other visitors never mess up your view.
 - A **fake phone** sits beside the dashboard. Type as a customer in WhatsApp or Telegram mode and watch the order land live.
+- **WhatsApp, Telegram and CSV tabs** show each way in, with a sample slip check.
 - **Paste sample chats** shows the jump from messy chats to tonight's plan in one click.
 - Switch between **Kuih Kak Ani** (made to order) and **Bundle Ayu** (sell from stock).
 - **Reset** starts the demo over at any time.
@@ -124,7 +200,7 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph IN["Ways in"]
-        TG["Telegram bot<br/>/api/telegram/webhook"]
+        TG["Telegram bots (shared + per shop)<br/>/api/telegram/webhook"]
         SIM["Demo phone<br/>/api/simulator"]
         PASTE["Paste · screenshot · .txt export<br/>/api/demo/paste"]
         CSV["Google Form CSV<br/>/api/import/csv"]
@@ -151,9 +227,11 @@ flowchart TB
         TON["Tonight"]
         INB["Inbox"]
         ORDS["Orders"]
-        STATS["Stats"]
-        SHOP["Shop + setup chat"]
+        STATS["Stats + reviews"]
+        SHOP["Shop + setup chat<br/>bot texts · menu photos"]
     end
+
+    TRACK["Public /track/[id]<br/>customer order status"]
 
     IN --> PM
     PM --> AI
@@ -167,6 +245,7 @@ flowchart TB
     PG --> RT --> UI
     UI -- "Approve" --> SEND["approveReply<br/>Telegram bot or WhatsApp link"]
     AUTH --> UI
+    PG --> TRACK
 ```
 
 **Every channel calls the same `processMessage()`.** Channel code only saves and sends, so adding a channel such as the WhatsApp Business API means writing one adapter, not a new pipeline.
@@ -191,6 +270,7 @@ src/
 │   ├── (app)/          tonight · inbox · orders · stats · shop · kit
 │   ├── demo/           Try demo: fake phone + live dashboard
 │   ├── setup/          set up the shop by chatting
+│   ├── track/          public order tracking page
 │   └── api/            telegram · simulator · demo · import · setup · slips · orders
 ├── components/         Card, StatCard, ChangeCard, StatusChip, TabBar …
 └── lib/                process · ilmu · orders · plan · payments · replies · undo …
@@ -251,13 +331,13 @@ pnpm dev          # http://localhost:3000
 | `CRON_SECRET` | server only | Demo cleanup cron |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_SHOP_ID` | server only | Optional Telegram bot |
 
-To turn on the Telegram bot, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` and redeploy, then point the bot at `https://<your-domain>/api/telegram/webhook` with `setWebhook`. Each seller then copies their own `t.me/<bot>?start=<shop id>` link from Shop settings; a customer who opens it is tied to that shop and their messages reach its Inbox. `TELEGRAM_SHOP_ID` is only the fallback for chats that never opened a seller's link.
+To turn on the shared Telegram bot, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` and redeploy, then point the bot at `https://<your-domain>/api/telegram/webhook` with `setWebhook`. Each seller then copies their own `t.me/<bot>?start=<shop id>` link from Shop settings; a customer who opens it is tied to that shop and their messages reach its Inbox. `TELEGRAM_SHOP_ID` is only the fallback for chats that never opened a seller's link. A seller can also connect their own bot from Shop → Connect Telegram by pasting the BotFather token; the [workflow guide](docs/KedaiAgent-Workflow-Guide.pdf) has the steps.
 
 ## Quality
 
 ```bash
 pnpm typecheck    # TypeScript
-pnpm test         # 466 tests on an in-memory Postgres
+pnpm test         # 470+ tests on an in-memory Postgres
 pnpm eval         # ILMU accuracy on the Manglish drill set
 pnpm smoke        # end-to-end smoke against a running app
 pnpm e2e          # browser check on the live site (E2E_URL to point elsewhere)
@@ -282,7 +362,7 @@ The e2e makes real ILMU calls, so each run costs a little credit. CSV import is 
 
 KedaiAgent was built for **ILMUcode: Jom Bina 2026** by **HaoWen & Friends**: a team of four builders working in parallel, with ILMU at the core of the product.
 
-Design and planning docs are in [`docs/spec`](docs/spec/): the [PRD](docs/spec/01-PRD.md), [technical design](docs/spec/02-TRD.md), [design brief](docs/spec/03-Design-Brief.md), [schema](docs/spec/04-Backend-Schema.md) and [test plan](docs/spec/06-Testing-and-Acceptance-Plan.md).
+A step-by-step [workflow guide (PDF)](docs/KedaiAgent-Workflow-Guide.pdf) shows the real app and the demo with screenshots. Design and planning docs are in [`docs/spec`](docs/spec/): the [PRD](docs/spec/01-PRD.md), [technical design](docs/spec/02-TRD.md), [design brief](docs/spec/03-Design-Brief.md), [schema](docs/spec/04-Backend-Schema.md) and [test plan](docs/spec/06-Testing-and-Acceptance-Plan.md).
 
 <div align="center">
 
