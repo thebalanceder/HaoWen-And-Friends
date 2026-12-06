@@ -76,6 +76,20 @@ export async function sendTelegram(chatId: string, text: string, token: string =
   return res.json();
 }
 
+/** Send a menu photo from the private bucket: Telegram fetches it through a short-lived signed link. */
+export async function sendTelegramPhoto(chatId: string, path: string, caption: string, token: string = botToken()): Promise<unknown> {
+  const { LINK_SECONDS, photoStore } = await import("../itemPhotos");
+  const url = (await (await photoStore()).createSignedUrl(path, LINK_SECONDS)).data?.signedUrl;
+  if (!url) throw new Error("No signed link for the menu photo");
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, photo: url, caption }),
+  });
+  if (!res.ok) throw new Error(`Telegram sendPhoto failed: ${res.status}`);
+  return res.json();
+}
+
 /** The sender for a shop's customers, for order updates and approvals: back through the bot the customer last wrote
  *  to (customers.telegram_bot); the shop's own bot when connected and the customer has not used the shared one. */
 export async function shopSender(db: Db, shopId: string): Promise<(chatId: string, text: string, extra?: SendExtra) => Promise<unknown>> {
@@ -109,6 +123,8 @@ export type TelegramDeps = {
   send?: (chatId: string, text: string, extra?: SendExtra) => Promise<unknown>;
   process?: (shopId: string, msg: NormalizedMessage, db: Db) => Promise<ProcessResult>;
   downloadPhoto?: (fileId: string) => Promise<string>;
+  /** Send one menu photo (a Storage path) with its caption. */
+  sendPhoto?: (chatId: string, path: string, caption: string) => Promise<unknown>;
   readSlip?: (image: string) => Promise<SlipRead>;
   /** Which bot the update came through; recorded on the customer so replies go back the same way. */
   bot?: "shared" | "own";
@@ -206,6 +222,10 @@ export async function handleTelegramUpdate(
   if (cancel) return cancel;
 
   if (MENU.test(text.trim()) && !m.photo?.length) {
+    const sendPhoto = deps.sendPhoto ?? ((c: string, p: string, cap: string) => sendTelegramPhoto(c, p, cap));
+    // photos first, then the text menu; a photo that fails must not cost the customer the menu
+    for (const p of await menuPhotos(db, shopId))
+      await sendPhoto(chatId, p.path, p.caption).catch((e) => console.error("menu photo:", e));
     await send(chatId, (await menuText(db, shopId, fill(t.menu_header))) || fill(t.menu_header), MENU_KEYBOARD);
     return { kind: "menu", customer_id: customer.id };
   }
@@ -343,6 +363,17 @@ export async function menuText(db: Db, shopId: string, header: string): Promise<
   return [header, ...items.map((i) => `• ${i.name}: ${rm(Number(i.price))} / ${i.unit}`), "", MENU_HOWTO.replaceAll("{item}", items[0].name)].join("\n");
 }
 
+/** The menu items that have a photo (same filter and DB prices as menuText), captioned "Karipap: RM8.00 / box". */
+export async function menuPhotos(db: Db, shopId: string): Promise<{ path: string; caption: string }[]> {
+  return (
+    await db.query<{ name: string; price: string; unit: string; photo_path: string }>(
+      `select name, price, unit, photo_path from items
+       where shop_id = $1 and active and (stock_qty is null or stock_qty > 0) and photo_path is not null order by name`,
+      [shopId],
+    )
+  ).rows.map((i) => ({ path: i.photo_path, caption: `${i.name}: ${rm(Number(i.price))} / ${i.unit}` }));
+}
+
 /** {items}, {total}, {pickup}, {track} of the order this message created; null when it only changed an older order. */
 export async function newOrderSummary(
   db: Db,
@@ -444,6 +475,7 @@ export async function receiveShopBotUpdate(
   return handleTelegramUpdate(shopId, update, db, {
     send: (chatId, text, extra) => sendTelegram(chatId, text, token, extra),
     downloadPhoto: (fileId) => photoDataUrl(fileId, token),
+    sendPhoto: (chatId, path, caption) => sendTelegramPhoto(chatId, path, caption, token),
     bot: "own",
     ...deps,
   });

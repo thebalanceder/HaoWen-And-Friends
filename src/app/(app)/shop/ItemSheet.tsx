@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { Field } from "@/components/Field";
 import { Icon } from "@/components/Icon";
@@ -18,6 +18,9 @@ export function ItemSheet({
   onChange,
   onRemove,
   onClose,
+  photo,
+  saved,
+  onPhoto,
 }: {
   item: Item;
   config: ShopConfig;
@@ -25,7 +28,25 @@ export function ItemSheet({
   onChange: (patch: Partial<Item>) => void;
   onRemove: () => void;
   onClose: () => void;
+  /** Signed link of the item's photo, if it has one. */
+  photo?: string;
+  /** The item is in the database already (photos attach to a saved item). */
+  saved: boolean;
+  onPhoto: (file: File | null) => Promise<void>;
 }) {
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const changePhoto = async (file: File | null) => {
+    setPhotoBusy(true);
+    setPhotoError(null);
+    try {
+      await onPhoto(file);
+    } catch {
+      setPhotoError(c.photoFailed);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -85,6 +106,41 @@ export function ItemSheet({
             onChange={(e) => onChange({ price: Math.max(0, Number(e.target.value) || 0) })}
           />
           <Field label={c.unit} hint={c.unitHint} value={item.unit} onChange={(e) => onChange({ unit: e.target.value })} />
+        </div>
+
+        <div className="grid gap-2">
+          <span className="text-base font-semibold">{c.photo}</span>
+          {saved ? (
+            <div className="flex flex-wrap items-center gap-3">
+              {photo && (
+                // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed Storage link
+                <img src={photo} alt={item.name} className="size-20 rounded-control border border-hairline object-cover" />
+              )}
+              <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-control border border-hairline px-3.5 font-semibold hover:bg-raised ${photoBusy ? "pointer-events-none opacity-60" : ""}`}>
+                {photoBusy ? c.photoBusy : photo ? c.photoReplace : c.photoAdd}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  disabled={photoBusy}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) changePhoto(f);
+                  }}
+                />
+              </label>
+              {photo && !photoBusy && (
+                <Button variant="quiet" className="text-bad! hover:bg-alert-soft!" onClick={() => changePhoto(null)}>
+                  {c.photoRemove}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">{c.photoSaveFirst}</p>
+          )}
+          <p className="text-sm text-muted">{c.photoHint}</p>
+          {photoError && <p role="alert" className="text-sm text-bad">{photoError}</p>}
         </div>
 
         {stock ? (

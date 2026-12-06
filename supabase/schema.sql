@@ -32,7 +32,8 @@ create table items (                        -- menu / products
   stock_qty int,                            -- sell_from_stock only
   low_stock_at int,
   daily_capacity int,                       -- made_to_order, optional (F11)
-  active boolean not null default true
+  active boolean not null default true,
+  photo_path text                           -- menu photo in the private Storage bucket item-photos
 );
 
 create table ingredients (                  -- made_to_order only

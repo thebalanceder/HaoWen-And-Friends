@@ -9,7 +9,7 @@ import {
   connectShopBot, DEFAULT_BOT_TEXTS, disconnectShopBot, fillText, saveShopTexts, shopBot, shopTexts,
 } from "@/lib/channels/shopBot";
 import {
-  handleTelegramUpdate, MENU_KEYBOARD, menuText, ORDER_KEYBOARD, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
+  handleTelegramUpdate, MENU_KEYBOARD, menuPhotos, menuText, ORDER_KEYBOARD, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
 } from "@/lib/channels/telegram";
 import { findBotToken } from "@/lib/channels/botToken";
 import type { ProcessResult } from "@/lib/schemas";
@@ -222,6 +222,26 @@ describe("per-shop Telegram bots", () => {
     await handleTelegramUpdate(SHOP, at(20, "harga karipap berapa"), db, { send, process: vi.fn().mockResolvedValue({ ...processed, order_id: null }) });
     expect(send).toHaveBeenCalledTimes(7);
     expect(process).not.toHaveBeenCalled();
+  });
+
+  it("menu photos: each available item with a photo goes first as a captioned photo, then the text menu", async () => {
+    await db.query(`update items set photo_path = 'shop/seri.jpg' where name = 'Seri muka'`);
+    await db.query(`update items set photo_path = 'shop/karipap.jpg', active = false where name = 'Karipap'`);
+    expect(await menuPhotos(db, SHOP)).toEqual([{ path: "shop/seri.jpg", caption: "Seri muka: RM12.00 / kotak" }]);
+
+    const order: string[] = [];
+    const send = vi.fn(async (_c: string, t: string) => order.push(`text:${t.split(String.fromCharCode(10))[0]}`));
+    const sendPhoto = vi.fn(async (_c: string, p: string) => { order.push(`photo:${p}`); if (p) throw new Error("telegram down"); });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    await handleTelegramUpdate(SHOP, at(1, "/start"), db, { send, sendPhoto });
+    await handleTelegramUpdate(SHOP, at(2, "Aina"), db, { send, sendPhoto });
+    expect(sendPhoto).not.toHaveBeenCalled(); // the welcome stays text only
+    order.length = 0;
+    // a failed photo still lets the text menu through
+    expect(await handleTelegramUpdate(SHOP, at(3, "menu"), db, { send, sendPhoto })).toMatchObject({ kind: "menu" });
+    expect(order).toEqual(["photo:shop/seri.jpg", expect.stringMatching(/^text:/)]);
+    expect(sendPhoto).toHaveBeenCalledWith("777001", "shop/seri.jpg", "Seri muka: RM12.00 / kotak");
+    quiet.mockRestore();
   });
 
   it("a message that creates an order gets the order-received reply right away; others get none", async () => {

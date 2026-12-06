@@ -20,6 +20,8 @@ export async function demoTelegram(
     message: { message_id: secs, chat: { id }, from: { id, first_name: "Demo" }, date: secs, text },
   });
   const replies: string[] = [];
-  const outcome = await handleTelegramUpdate(shopId, update, db, { ...deps, send: async (_chat, reply) => replies.push(reply) });
+  const outcome = await handleTelegramUpdate(shopId, update, db, {
+    ...deps, send: async (_chat, reply) => replies.push(reply), sendPhoto: async (_chat, _path, caption) => replies.push(`[photo] ${caption}`),
+  });
   return { replies, outcome };
 }
