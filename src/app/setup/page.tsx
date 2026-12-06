@@ -1,7 +1,8 @@
 "use client";
 // P12 Setup by chatting (F17): BM/EN first-run chat + price-list photo + live draft card. Nothing saved until Save.
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { LANG_COOKIE } from "@/components/lang";
 import { Button, buttonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Field } from "@/components/Field";
@@ -13,8 +14,9 @@ import {
   emptyDraft,
   isDraftReady,
   toShopConfig,
-  type SetupAiOutput,
   type SetupDraft,
+  type SetupStep,
+  type SetupTurnOutput,
   type TranscriptEntry,
 } from "@/lib/setup";
 
@@ -56,6 +58,7 @@ const COPY = {
     saving: "Menyimpan…",
     editLater: "Boleh ubah semua ini kemudian di Tetapan Kedai.",
     savedTitle: "Kedai berjaya disimpan!",
+    openTonight: "Ke Malam Ini",
     openSettings: "Buka Tetapan Kedai",
     openDemo: "Cuba demo",
     showCard: "Lihat kad kedai",
@@ -109,6 +112,7 @@ const COPY = {
     saving: "Saving…",
     editLater: "Edit later in Shop settings.",
     savedTitle: "Shop saved!",
+    openTonight: "Go to Tonight",
     openSettings: "Open Shop settings",
     openDemo: "Try demo",
     showCard: "View shop card",
@@ -147,6 +151,7 @@ export default function SetupPage() {
     { role: "assistant", text: COPY.ms.greeting },
   ]);
   const [quickReplies, setQuickReplies] = useState<string[]>([]);
+  const [asked, setAsked] = useState<SetupStep[]>([]);
   const [input, setInput] = useState("");
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,12 +164,18 @@ export default function SetupPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const switchLang = (next: Lang) => {
+    // same cookie as the app's BM/EN toggle, so Shop settings and Tonight open in the language picked here
+    document.cookie = `${LANG_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
     setLang(next);
     setDraft((d) => ({ ...d, language: next }));
     if (transcript.length === 1 && transcript[0].role === "assistant") {
       setTranscript([{ role: "assistant", text: COPY[next].greeting }]);
     }
   };
+
+  useEffect(() => {
+    if (document.cookie.split("; ").includes(`${LANG_COOKIE}=en`)) switchLang("en");
+  }, []);
 
   const sendMessage = async (textOverride?: string) => {
     const msgText = (textOverride ?? input).trim();
@@ -195,13 +206,14 @@ export default function SetupPage() {
             image: img,
             draft,
             transcript: nextTranscript,
+            asked,
           }),
         });
       } catch {
         setError(`${formatApiError(0, null, lang)} ${c.aiFallbackHint}`);
         return;
       }
-      const json = (await res.json().catch(() => null)) as (SetupAiOutput & ApiErrorBody) | null;
+      const json = (await res.json().catch(() => null)) as (SetupTurnOutput & ApiErrorBody) | null;
       if (!res.ok || !json) {
         const msg = formatApiError(res.status, json, lang);
         const suffix = res.status === 402 || res.status === 503 || res.status === 429 ? ` ${c.aiFallbackHint}` : "";
@@ -211,6 +223,7 @@ export default function SetupPage() {
       setDraft(json.draft);
       setTranscript((t) => [...t, { role: "assistant", text: json.reply }]);
       setQuickReplies(json.quick_replies ?? []);
+      setAsked(json.asked ?? asked);
     } finally {
       setBusy(false);
     }
@@ -492,9 +505,12 @@ export default function SetupPage() {
             {c.savedTitle}
           </p>
           <div className="flex flex-wrap gap-2">
+            <Link href="/tonight" className={buttonClass("primary")}>
+              {c.openTonight}
+            </Link>
             <Link
               href={`/shop?shop=${savedShopId}`}
-              className={buttonClass("primary")}
+              className={buttonClass("secondary")}
             >
               {c.openSettings}
             </Link>

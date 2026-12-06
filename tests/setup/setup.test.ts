@@ -10,6 +10,7 @@ import {
   isDraftReady,
   loadShopConfig,
   mergeDraft,
+  nextSetupStep,
   runSetupTurn,
   saveShopConfig,
   toShopConfig,
@@ -170,6 +171,45 @@ describe("runSetupTurn (pure, writes nothing to DB)", () => {
     );
     expect(res.draft.name).toBe("Bundle Zack");
     expect(res.reply.length).toBeGreaterThan(0);
+  });
+
+  it("run 7: keeps EN, asks the next missing field itself, and fills answers the AI left out", async () => {
+    // an AI that answers in BM, sets language ms and extracts nothing
+    const lazy = (async () => ({
+      reply: "Baik.",
+      draft: { ...emptyDraft("ms"), name: "" },
+      quick_replies: ["Ya, siapkan"],
+      ready: false,
+    })) as any;
+    let draft = emptyDraft("en");
+    let asked: any[] = [];
+    const turn = async (message: string) => {
+      const r = await runSetupTurn({ message, draft, transcript: [], asked }, { call: lazy });
+      draft = r.draft;
+      asked = r.asked;
+      return r;
+    };
+
+    let r = await turn("Dapur Tee Test");
+    expect(draft.name).toBe("Dapur Tee Test");
+    expect(draft.language).toBe("en");
+    expect(r.reply).toContain("make to order");
+    expect(r.quick_replies).toEqual(["Made to order", "Sell from stock"]);
+
+    r = await turn("Made to order");
+    expect(draft.business_type).toBe("made_to_order");
+    expect(r.reply).toContain("What do you sell?");
+
+    draft = mergeDraft(draft, { items: [{ name: "Karipap", aliases: [], unit: "box", price: 8, unit_cost: 3, stock_qty: null, low_stock_at: null, daily_capacity: 20, recipe: [] }] });
+    expect(nextSetupStep(draft, asked)).toBe("lead_time");
+    r = await turn("2 days");
+    expect(draft.lead_time_days).toBe(2);
+    expect(r.reply).toContain("WhatsApp");
+
+    r = await turn("Boleh kak, nanti saya hantar" + String.fromCharCode(10) + "Ok siap esok ya");
+    expect(draft.tone_examples).toEqual(["Boleh kak, nanti saya hantar", "Ok siap esok ya"]);
+    expect(r.reply).toContain("Save shop");
+    expect(r.ready).toBe(true);
   });
 
   it("rethrows AiPaused (rate_limit and no_credit) so the route can return 503 or 402", async () => {
