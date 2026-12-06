@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  connectShopBot, DEFAULT_BOT_TEXTS, disconnectShopBot, fillText, saveShopTexts, shopBot,
+  connectShopBot, DEFAULT_BOT_TEXTS, disconnectShopBot, fillText, saveShopTexts, shopBot, shopTexts,
 } from "@/lib/channels/shopBot";
 import {
   handleTelegramUpdate, menuText, receiveShopBotUpdate, receiveTelegramUpdate, sendApprovedReply, TelegramUpdate,
@@ -255,5 +255,11 @@ describe("per-shop Telegram bots", () => {
     expect(send).toHaveBeenLastCalledWith("777001", expect.stringContaining("Thanks, Aina!")); // default welcome
     await handleTelegramUpdate(SHOP, at(3, "nak"), db, { send, process: vi.fn().mockResolvedValue(processed) });
     expect(send).toHaveBeenLastCalledWith("777001", "OK Aina, RM28.00");
+  });
+
+  it("reads texts saved as a JSON string by the old save (run 7 N4)", async () => {
+    await db.query(`update shops set bot_texts = to_jsonb($2::text) where id = $1`, [SHOP, JSON.stringify({ ask_name: "Hai {shop}!" })]);
+    expect((await one<{ t: string }>(`select jsonb_typeof(bot_texts) as t from shops where id = $1`, [SHOP]))!.t).toBe("string");
+    expect((await shopTexts(db, SHOP)).ask_name).toBe("Hai {shop}!");
   });
 });
