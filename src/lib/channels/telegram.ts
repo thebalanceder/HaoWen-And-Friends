@@ -231,7 +231,8 @@ export async function newOrderSummary(
   const lines = (
     await db.query<{ name: string; qty: number; unit_price: string; pickup: string | null }>(
       `select i.name, ol.qty, ol.unit_price,
-              to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'DD/MM/YYYY HH24:MI') as pickup
+              to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'DD/MM/YYYY')
+                || coalesce(' ' || nullif(to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI'), '00:00'), '') as pickup
        from orders o join order_lines ol on ol.order_id = o.id join items i on i.id = ol.item_id
        where o.id = $1 and o.source_message_id = $2 order by i.name`,
       [orderId, messageId],

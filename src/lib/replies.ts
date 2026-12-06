@@ -50,7 +50,7 @@ function pickupText(iso: string, lang: Lang): string {
   const opts = { timeZone: "Asia/Kuala_Lumpur" } as const;
   const date = d.toLocaleDateString(WORDS[lang].locale, { ...opts, weekday: "short", day: "numeric", month: "short" });
   const time = d.toLocaleTimeString(WORDS[lang].locale, { ...opts, hour: "numeric", minute: "2-digit" });
-  return `${date}, ${time}`;
+  return d.toLocaleTimeString("en-GB", opts).startsWith("00:00") ? date : `${date}, ${time}`; // 00:00 = day only (tidyPickup)
 }
 
 /** "2 × Seri muka (kotak) = RM24.00" per line, then "Jumlah RM24.00 · Ambil Sab, 5 Dis, 10:00 PG". */

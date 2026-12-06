@@ -440,7 +440,11 @@ describe("processMessage", () => {
     expect(tidyPickup("2026-12-06T20:23:00+08:00", "ambil malam")).toBe("2026-12-06T20:00:00+08:00");
     expect(tidyPickup("2026-12-06T01:23:00Z", "esok pagi pukul 9")).toBe("2026-12-06T09:00:00+08:00"); // UTC in, MY hour kept
     expect(tidyPickup("2026-12-06T09:30:00+08:00", "esok pagi 9:30")).toBe("2026-12-06T09:30:00+08:00");
-    expect(tidyPickup("2026-12-06T14:23:00+08:00", "esok")).toBe("2026-12-06T14:00:00+08:00");
+    // a day with no time is date-only (00:00), never an hour the model made up (6 Dec test B3)
+    expect(tidyPickup("2026-12-06T14:23:00+08:00", "esok")).toBe("2026-12-06T00:00:00+08:00");
+    expect(tidyPickup("2026-12-06T00:00:00+08:00", "sis nak tudung sarung hitam 2 helai, cod esok")).toBe("2026-12-06T00:00:00+08:00");
+    expect(tidyPickup("2026-12-07T09:00:00+08:00", "ambil lusa ye")).toBe("2026-12-07T00:00:00+08:00");
+    expect(tidyPickup("2026-12-11T12:00:00+08:00", "nak ambil hari Jumaat")).toBe("2026-12-11T00:00:00+08:00");
     expect(tidyPickup(null, "esok pagi")).toBeNull();
   });
 

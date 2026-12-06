@@ -13,12 +13,12 @@ export function when(iso: string, lang: Lang, now: Date): string {
   return `${d.toLocaleDateString(locale(lang), { timeZone: TZ, day: "numeric", month: "short" })}, ${time}`;
 }
 
-/** Pickup: "Kha 3 Dis, 10:00 PG". */
+/** Pickup: "Kha 3 Dis, 10:00 PG"; a date-only pickup (00:00, see tidyPickup) is just "Kha 3 Dis". */
 export function pickup(iso: string, lang: Lang): string {
   const d = new Date(iso);
   const date = d.toLocaleDateString(locale(lang), { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
   const time = d.toLocaleTimeString(locale(lang), { timeZone: TZ, hour: "numeric", minute: "2-digit" });
-  return `${date}, ${time}`;
+  return d.toLocaleTimeString("en-GB", { timeZone: TZ }).startsWith("00:00") ? date : `${date}, ${time}`;
 }
 
 export const rm = (n: number) => `RM${n.toFixed(2)}`;

@@ -58,7 +58,7 @@ export async function loadItems(q: Query, shopId: string): Promise<Item[]> {
 export async function openOrders(q: Query, shopId: string, customerId: string): Promise<OpenOrder[]> {
   return (await q.query<OpenOrder>(`
     select o.id, to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD') as day,
-           to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI') as time, o.status, o.pay_status,
+           nullif(to_char(o.pickup_at at time zone 'Asia/Kuala_Lumpur', 'HH24:MI'), '00:00') as time, o.status, o.pay_status,
            coalesce((select json_agg(json_build_object('item_id', l.item_id, 'qty', l.qty)) from order_lines l where l.order_id = o.id), '[]') as lines
     from orders o where o.shop_id = $1 and o.customer_id = $2 and o.${LIVE} order by o.created_at`,
     [shopId, customerId])).rows;
@@ -84,7 +84,7 @@ export async function statusReply(q: Query, shopId: string, customerId: string):
   const names = new Map((await loadItems(q, shopId)).map((i) => [i.id, i.name]));
   return orders.map((o) => {
     const what = o.lines.map((l) => `${names.get(l.item_id) ?? "item"} x${l.qty}`).join(", ");
-    const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day} ${o.time}` : "hari belum ditetapkan / day not set";
+    const when = o.day ? `${MS_DAYS[new Date(`${o.day}T00:00:00Z`).getUTCDay()]} ${o.day}${o.time ? ` ${o.time}` : ""}` : "hari belum ditetapkan / day not set";
     return `Order ${what}, ambil ${when}: ${STATUS[o.status] ?? o.status}, ${PAY[o.pay_status] ?? o.pay_status}.`;
   }).join("\n");
 }

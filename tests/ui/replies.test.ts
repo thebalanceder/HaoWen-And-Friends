@@ -97,6 +97,11 @@ describe("loadDrafts: prices and dates filled from the DB", () => {
     expect(lines[1]).toBe("2 × Seri muka (kotak) = RM24.00");
     expect(lines[2]).toMatch(/^Jumlah RM24\.00 · Ambil .*10:00/);
   });
+  it("a date-only pickup (00:00, e.g. \"cod esok\") shows the day alone, never 12:00 PG (6 Dec test B3)", async () => {
+    await db.query(`update orders set pickup_at = '2026-12-07T00:00:00+08:00' where source_message_id = $1`, [AINA_ORDER_MSG]);
+    const lines = (await shown(await draft(AINA_ORDER_MSG, "Baik Aina, dah catat ye 😊"))).text.split("\n");
+    expect(lines[2]).toMatch(/^Jumlah RM24\.00 · Ambil \S+ 7 Dis$/);
+  });
 
   it("never shows another shop's order, even one made from the replied message (#7)", async () => {
     await db.query(`update orders set shop_id = $1 where source_message_id = $2`, [AYU, AINA_ORDER_MSG]);
