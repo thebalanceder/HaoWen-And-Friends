@@ -2,7 +2,7 @@
 // change-target rule, needs-a-look routing and stock reservation (moves items.stock_qty). Prices always come from the DB.
 import { applyCapacity, recheckDay } from "./capacity";
 import { offer, suggestItems } from "./suggest";
-import { orderOf, stripSummary } from "./replies";
+import { orderOf, stripSummary, textLang } from "./replies";
 import { ShopStatus, type AiResult, type NormalizedMessage } from "./schemas";
 
 /** The SQL a caller needs. PGlite satisfies it as is; a server Postgres client needs a thin adapter. */
@@ -291,6 +291,22 @@ const addDraft = (q: Query, messageId: string, text: string) => q.query(`
 const shopLang = async (q: Query, shopId: string) =>
   (await q.query<{ language: string }>(`select language from shops where id = $1`, [shopId])).rows[0]?.language === "en" ? "en" : "ms";
 
+/** "Maaf, X tiada dalam menu kami. Yang ada: …" in the customer's language: every item they can order now (active, in
+ *  stock), the name closest to X first, DB prices as "Karipap (RM8.00) / box" so a later price edit reprices the draft.
+ *  Null when nothing can be ordered. `names` empty: the item is unnamed ("that item"). */
+export async function notOnMenu(q: Query, shopId: string, names: string[], lang: "ms" | "en"): Promise<string | null> {
+  const items = (await q.query<{ name: string; unit: string; price: number }>(`
+    select name, unit, price::float8 as price from items
+    where shop_id = $1 and active and (stock_qty is null or stock_qty > 0)
+    order by similarity(lower(name), lower($2)) desc, name limit 6`, [shopId, names.join(" ")])).rows;
+  if (!items.length) return null;
+  const list = items.map((i) => `${i.name} (RM${i.price.toFixed(2)}) / ${i.unit}`).join(", ");
+  const x = names.join(", ");
+  return lang === "en"
+    ? `Sorry, ${x || "that item"} isn't on our menu. We have: ${list}. Which would you like to order?`
+    : `Maaf, ${x || "item itu"} tiada dalam menu kami. Yang ada: ${list}. Nak order yang mana?`;
+}
+
 /** A change or cancel makes the customer's waiting drafts about that order stale (B2): close them, never rewrite them. */
 async function supersedeDrafts(q: Query, shopId: string, customerId: string, orderId: string) {
   const { rows } = await q.query<{ id: string; reply_to: string; label: string | null; created_at: string }>(`
@@ -377,10 +393,14 @@ export async function applyAi(
   };
   // unknown / short of stock: needs a look, but the seller gets a ready draft that offers something else
   const sorry = async (reason: "unknown_item" | "not_enough_stock", names: string[], extra: Partial<Outcome> = {}) => {
+    if (reason === "unknown_item") {
+      const d = await notOnMenu(q, shopId, names, textLang(text ?? "") ?? await shopLang(q, shopId));
+      if (d) await addDraft(q, messageId, d);
+      return review(reason, { items: names, ...extra });
+    }
     const s = await suggestItems(q, shopId, customerId, idsOf(names), ai.pickup);
-    if (s.length) await addDraft(q, messageId, (reason === "unknown_item"
-      ? `Maaf, kami tak ada ${names.join(", ")}. / Sorry, we don't have ${names.join(", ")}.`
-      : `Maaf, ${names.join(", ")} tak cukup stok. / Sorry, not enough ${names.join(", ")} in stock.`) + offer(s));
+    if (s.length) await addDraft(q, messageId,
+      `Maaf, ${names.join(", ")} tak cukup stok. / Sorry, not enough ${names.join(", ")} in stock.` + offer(s));
     return review(reason, { items: names, ...extra });
   };
 
@@ -393,7 +413,7 @@ export async function applyAi(
   // the model can map an off-menu item onto a menu one ("bahulu" -> Kuih lapis): a new order's items must be in the text
   const said = new Set(wordsOf(text ?? ""));
   const named = (i: Item) => [i.name, ...i.aliases].some((a) => wordsOf(a).every((w) => said.has(w)));
-  if (ai.label === "order" && text && lines.some((l) => !named(l.item))) return review("unknown_item");
+  if (ai.label === "order" && text && lines.some((l) => !named(l.item))) return sorry("unknown_item", []);
 
   if (ai.label === "order") {
     if (!lines.length) return review("no_items");
