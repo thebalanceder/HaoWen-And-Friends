@@ -12,7 +12,6 @@
 KedaiAgent turns a night of messy WhatsApp and Telegram orders into one clear screen: what to make, what to buy, who hasn't paid, what to reply, and how much you made. It runs on **ILMU**, the Malaysian AI that reads Manglish the way your customers type it.
 
 [![Live demo](https://img.shields.io/badge/Try_the_demo-live-1F6B4A?style=flat-square)](https://hao-wen-and-friends.vercel.app/demo)
-[![Demo video](https://img.shields.io/badge/Watch_the_video-demo-B4441F?style=flat-square)](https://drive.google.com/file/d/1fv2Lo1Nwvlg-yD5qFluxOA9vb5tPTZZO/view?usp=sharing)
 [![Built on ILMU](https://img.shields.io/badge/AI-ILMU-F2B33D?style=flat-square)](https://api.ilmu.ai)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111?style=flat-square)](https://nextjs.org)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres-1F6B4A?style=flat-square)](https://supabase.com)
@@ -21,7 +20,11 @@ KedaiAgent turns a night of messy WhatsApp and Telegram orders into one clear sc
 
 **[Try the live demo →](https://hao-wen-and-friends.vercel.app/demo)** No sign-up. Your own private demo shop in seconds.
 
-**[▶️ Watch the demo video](https://drive.google.com/file/d/1fv2Lo1Nwvlg-yD5qFluxOA9vb5tPTZZO/view?usp=sharing)** KedaiAgent in action.
+#### 🎬 Watch the videos
+
+[![Overview video](https://img.shields.io/badge/%E2%96%B6_Overview-KedaiAgent_in_action-B4441F?style=for-the-badge)](https://drive.google.com/file/d/1fv2Lo1Nwvlg-yD5qFluxOA9vb5tPTZZO/view?usp=sharing)
+[![Demo site video](https://img.shields.io/badge/%E2%96%B6_Demo_site-walkthrough-1F6B4A?style=for-the-badge)](https://drive.google.com/file/d/1ZhSRtN2QIMcXhBLYwqKupp-2GGo5323m/view?usp=sharing)
+[![Real site video](https://img.shields.io/badge/%E2%96%B6_Real_site-walkthrough-111111?style=for-the-badge)](https://drive.google.com/file/d/1Y7whVBv7wE-UwVJ4M_ZgwjvyYKKGI7Ny/view?usp=sharing)
 
 **[📘 Read the workflow guide (PDF)](docs/KedaiAgent-Workflow-Guide.pdf)** One order followed from setup to review, with screenshots.
 
