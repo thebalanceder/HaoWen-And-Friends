@@ -44,6 +44,7 @@ const copy = {
     previewProfit: "Untung malam ini",
     previewSplit: "Jualan RM380 · Kos RM66",
     enter: "Buka app",
+    signIn: "Log masuk",
     shopCta: "Buka dalam demo",
     howHeading: "Cara ia bantu waktu sibuk",
     steps: [
@@ -120,6 +121,7 @@ const copy = {
     previewProfit: "Profit tonight",
     previewSplit: "Sales RM380 · Cost RM66",
     enter: "Open app",
+    signIn: "Sign in",
     shopCta: "Open in demo",
     howHeading: "How a busy night stays sorted",
     steps: [
@@ -177,8 +179,12 @@ export default async function Home() {
             <Image src="/logo.png" alt="KedaiAgent" width={1059} height={231} priority className="h-8 w-auto" />
           </Link>
           <div className="flex items-center gap-1 sm:gap-2">
-            <Link href="/tonight" className={`${buttonClass("quiet")} px-3`}>
+            {/* signed in: /login sends you on to the app, so Open app is only a desktop extra */}
+            <Link href="/tonight" className={`${buttonClass("quiet")} px-3 max-sm:hidden`}>
               {c.enter}
+            </Link>
+            <Link href="/login" className={`${buttonClass("secondary")} whitespace-nowrap px-3`}>
+              {c.signIn}
             </Link>
             <LangToggle lang={lang} label={t(lang, "word.language")} />
           </div>
