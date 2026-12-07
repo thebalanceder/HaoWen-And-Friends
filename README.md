@@ -279,7 +279,14 @@ src/
 └── lib/                process · ilmu · orders · plan · payments · replies · undo …
 supabase/               schema.sql · seed.sql · migrations/
 tests/                  core · channels · demo · inputs · setup · ui
-docs/spec/              PRD · technical design · design brief · schema · test plan
+scripts/                eval (ILMU drill scores) · smoke test
+e2e/                    Playwright demo walkthrough
+docs/
+├── spec/               PRD · technical design · design brief · schema · test plan · drills
+├── build-log/          eval score history
+├── floorplan/          interactive map of the app
+├── images/             logos, screenshots, floorplan views
+└── inputs.md           how each input channel reaches processMessage
 ```
 
 ## Floorplan: the map of the app

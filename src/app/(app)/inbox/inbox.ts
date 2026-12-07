@@ -204,7 +204,7 @@ type OrderRow = {
 };
 
 /** Inbox home: chip counts and one row per customer with their open orders, flagged rows first. From saved data.
- *  Counts leave simulator messages and simulator customers out (AGENTS.md rule 8). */
+ *  Counts leave simulator messages and simulator customers out. */
 export async function loadInboxView(db: Db, shopId: string, filter?: Filter): Promise<InboxView> {
   const [customers, orders, flagged] = await Promise.all([
     loadInbox(db, shopId),

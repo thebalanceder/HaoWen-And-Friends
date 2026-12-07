@@ -16,7 +16,7 @@ export type Draft = {
   phone: string | null; // for wa.me; null when unknown
   text: string; // the draft with DB prices and dates filled in
   question: string | null; // the customer's message it answers
-  simulated: boolean; // AGENTS.md rule 8: labelled in the UI
+  simulated: boolean; // simulator message: labelled in the UI, never counted
   telegram: boolean; // Approve sends it through the bot
 };
 

@@ -1,6 +1,6 @@
 # KedaiAgent — Build Spec (v4.1, from grilling 1 Dec 2026)
 
-Overrides [01-PRD](01-PRD.md) and [05-Implementation-Plan](05-Implementation-Plan.md) where they disagree. Tickets: the slices in ../slices/. Feature IDs (F1–F17) are from the PRD.
+Overrides [01-PRD](01-PRD.md) and [05-Implementation-Plan](05-Implementation-Plan.md) where they disagree. Feature IDs (F1–F17) are from the PRD.
 
 ## Problem Statement
 

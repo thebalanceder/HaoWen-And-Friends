@@ -4,7 +4,6 @@ node_modules/
 .next/
 .vercel/
 coverage/
-.builder/
 
 # next
 *.tsbuildinfo
