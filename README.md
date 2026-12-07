@@ -30,7 +30,17 @@ KedaiAgent turns a night of messy WhatsApp and Telegram orders into one clear sc
 
 **[📘 Read the workflow guide (PDF)](docs/KedaiAgent-Workflow-Guide.pdf)** One order followed from setup to review, with screenshots.
 
-[The problem](#the-problem) · [What it does](#what-it-does) · [Screenshots](#screenshots) · [How it works](#how-a-night-works) · [Why KedaiAgent](#why-kedaiagent) · [Architecture](#architecture) · [Floorplan](#floorplan-the-map-of-the-app) · [Run it](#run-it-yourself)
+<table>
+  <tr>
+    <td align="center"><b>4</b><br><sub>jobs ILMU does<br>(chats · screenshots · slips · setup)</sub></td>
+    <td align="center"><b>2</b><br><sub>ILMU models<br>text + vision</sub></td>
+    <td align="center"><b>1</b><br><sub>JSON call<br>per message</sub></td>
+    <td align="center"><b>29/29</b><br><sub>Manglish drills passed<br>on real ILMU calls</sub></td>
+    <td align="center"><b>0</b><br><sub>prices invented<br>(checked in code)</sub></td>
+  </tr>
+</table>
+
+[The problem](#the-problem) · [What it does](#what-it-does) · [🧠 How ILMU powers it](#-how-ilmu-powers-kedaiagent) · [Screenshots](#screenshots) · [How it works](#how-a-night-works) · [Why KedaiAgent](#why-kedaiagent) · [Architecture](#architecture) · [Floorplan](#floorplan-the-map-of-the-app) · [Run it](#run-it-yourself)
 
 </div>
 
@@ -71,6 +81,99 @@ Open the app and you land on **Tonight**, not on a wall of messages.
 | **🌐 BM or English** | The app switches with one tap, and drafts and notices follow the language the customer wrote in. |
 
 The app works for made-to-order sellers (kuih, cakes, catering) and sell-from-stock sellers (bundles, merch, frozen food). The plan adjusts to the type of shop.
+
+## 🧠 How ILMU powers KedaiAgent
+
+> **ILMU reads. Code decides. The seller approves.**
+
+ILMU is the part of KedaiAgent that understands people. Every message, screenshot and payment slip passes through it, and it is why "sm 2 esok pg" turns into a real order with a real pickup time. Everything that touches money, stock or a customer is then checked in plain TypeScript, so the AI's speed never costs the seller's trust.
+
+### Four jobs, two models
+
+| Job | ILMU model | What goes in | What comes out (zod-checked JSON) | Code |
+|---|---|---|---|---|
+| **💬 Read every chat message** | `ilmu-mini-v3.3` | One customer message plus the shop's context (below) | Label, items and quantities, pickup time, COD or transfer, the change to an open order, a confidence score, and a draft reply in the customer's language | [`process.ts`](src/lib/process.ts) |
+| **📸 Read WhatsApp screenshots** | `ilmu-glm-5.3-flash` | A chat screenshot | Every bubble, top to bottom: customer or seller side, exact text, time, and whether it was readable | [`screenshot.ts`](src/lib/screenshot.ts) |
+| **💸 Read payment slips** | `ilmu-glm-5.3-flash` | A bank transfer slip | Amount in RM, reference number, date, and whether the slip is clear | [`payments.ts`](src/lib/payments.ts) |
+| **🗣️ Set up the shop by chatting** | `ilmu-mini-v3.3` / `ilmu-glm-5.3-flash` | The seller's own words, or a photo of her price list | A draft shop: name, type, menu with prices, lead time and tone, shown for her to check before anything is saved | [`setup.ts`](src/lib/setup.ts) |
+
+All four go through one small server-only client, [`src/lib/ilmu.ts`](src/lib/ilmu.ts): the OpenAI-compatible SDK pointed at `https://api.ilmu.ai/v1`, `temperature: 0`, and the zod schema sent to ILMU as a JSON Schema so it knows the exact shape to return. Any image switches the call to the vision model by itself.
+
+### One message, start to finish
+
+A customer types this at 9pm:
+
+```text
+kak nak seri muka 2 ye esok pagi, COD
+```
+
+ILMU returns one JSON object:
+
+```json
+{
+  "label": "order",
+  "lines": [{ "item": "seri muka", "qty": 2 }],
+  "pickup": "2026-12-10T09:00:00+08:00",
+  "payment_method": "cod",
+  "change": null,
+  "confidence": 0.95,
+  "draft": "Baik kak! Seri Muka RM12, 2 kotak untuk esok pagi. Terima kasih 😊"
+}
+```
+
+Ten minutes later she writes `eh tukar jadi 3 la`. ILMU sees her open order in the prompt and answers with a **change**, not a new order:
+
+```json
+{
+  "label": "change",
+  "lines": [{ "item": "seri muka", "qty": 3 }],
+  "change": { "op": "set_qty", "target": { "item": "seri muka", "pickup": null } },
+  "confidence": 0.9
+}
+```
+
+The app shows it as a before/after card (2 → 3), Tonight's batch and shopping list update, and the reply waits for the seller's tap. *(Examples trimmed for reading; the full schema is `AiResult` in [`schemas.ts`](src/lib/schemas.ts).)*
+
+### What ILMU is told
+
+Each message call is built fresh from the database in [`buildPrompt()`](src/lib/process.ts), so ILMU answers about *this* shop, *this* customer and *this* week:
+
+- 🕘 **Malaysia time and a 7-day date table**, so "esok", "lusa" and "ahad" become real dates. Imported chats use the time they were sent, so an old "esok" means the right day.
+- 📋 **The menu with aliases and units**, so "sm", "seri muka" and "20 biji" (= 2 boxes of 10) all match. ILMU may only use items on this list.
+- 📦 **The customer's open orders**, which is how "tukar jadi 3" and "cancel yang semalam" find the right order.
+- 🏪 **Shop facts and status** (open, full or closed), so it never promises what the shop can't do.
+- ✍️ **The seller's own past replies** that look most like this message, found by trigram search, so drafts sound like her. They set the style only, never the facts.
+- 🛡️ **A prompt-injection guard:** shop facts, tone examples and the customer's message are marked as data, never instructions. The screenshot and slip prompts say the same about text inside images.
+
+### Guardrails around every answer
+
+```mermaid
+flowchart LR
+    M["Customer message"] --> I["🧠 ILMU<br/>one JSON call"]
+    I --> Z{"zod schema<br/>valid?"}
+    Z -- no --> NR["👀 Needs a look"]
+    Z -- yes --> R["⚙️ Business rules in TypeScript<br/>menu match · DB prices · capacity<br/>stock · change target · complaints"]
+    R --> G{"checkDraft<br/>every price and date<br/>matches the DB?"}
+    G -- no --> NR
+    G -- yes --> S["✍️ Draft waits"]
+    S --> T["👆 Seller taps Approve"]
+    T --> OUT["📤 Sent"]
+```
+
+| If… | KedaiAgent does |
+|---|---|
+| ILMU returns broken or off-schema JSON | The message goes to **Needs a look**. Nothing is guessed. |
+| ILMU is rate-limited, out of credit or times out | The message is kept as **AI paused** with a one-tap **Retry**. No message is lost. |
+| A draft quotes a price or date that isn't in the database | `checkDraft` catches it, the draft is swapped for a safe one, and the seller decides. |
+| "semalam kurang 1 kotak" reads like "add 1" | Code turns it into a **complaint**, so a problem report never edits an order. |
+| The message names another customer | **Needs a look**, so one customer's data never reaches another. |
+| ILMU is less than 70% sure (a vague "sikit", an unclear item) | **Needs a look**. The seller fixes it in one tap. |
+
+### Measured, not assumed
+
+- **Accuracy:** `pnpm eval` runs real ILMU calls on the [Manglish drill set](docs/spec/drill-scenarios.md). Best runs: **correctness 14/14 · edge cases 9/9 · safety 2/2 · grounding 4/4 = 29/29**, with every run logged in the [B1 build log](docs/build-log/B1.md).
+- **Cost and speed:** every ILMU call writes one `ai_calls` row (model, prompt and completion tokens, milliseconds, outcome). The **Stats** tab shows average seconds and estimated RM per message, with demo messages left out. See [`aiCalls.ts`](src/lib/aiCalls.ts).
+- **Tests without spending credit:** recorded ILMU answers in [`tests/fixtures/ilmu`](tests/fixtures/ilmu) (orders, changes, cancels, complaints, unknown items, ungrounded drafts) let the 470+ tests check the whole pipeline offline.
 
 ## Screenshots
 
