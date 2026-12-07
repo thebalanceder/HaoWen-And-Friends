@@ -26,6 +26,8 @@ KedaiAgent turns a night of messy WhatsApp and Telegram orders into one clear sc
 [![Demo site video](https://img.shields.io/badge/%E2%96%B6_Demo_site-walkthrough-1F6B4A?style=for-the-badge)](https://drive.google.com/file/d/1ZhSRtN2QIMcXhBLYwqKupp-2GGo5323m/view?usp=sharing)
 [![Real site video](https://img.shields.io/badge/%E2%96%B6_Real_site-walkthrough-111111?style=for-the-badge)](https://drive.google.com/file/d/1Y7whVBv7wE-UwVJ4M_ZgwjvyYKKGI7Ny/view?usp=sharing)
 
+**[📁 All videos in one folder (Google Drive)](https://drive.google.com/drive/folders/1vvTy13JzL6IoWHpRzTFUwjACcJ5GER6W?usp=sharing)**
+
 **[📘 Read the workflow guide (PDF)](docs/KedaiAgent-Workflow-Guide.pdf)** One order followed from setup to review, with screenshots.
 
 [The problem](#the-problem) · [What it does](#what-it-does) · [Screenshots](#screenshots) · [How it works](#how-a-night-works) · [Why KedaiAgent](#why-kedaiagent) · [Architecture](#architecture) · [Floorplan](#floorplan-the-map-of-the-app) · [Run it](#run-it-yourself)
