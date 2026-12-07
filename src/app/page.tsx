@@ -5,6 +5,7 @@ import { buttonClass } from "@/components/Button";
 import { BeforeAfter } from "@/components/ChangeCard";
 import { Icon } from "@/components/Icon";
 import { LANG_COOKIE, toLang } from "@/components/lang";
+import { LandingVideos } from "@/components/LandingVideos";
 import { LangToggle } from "@/components/LangToggle";
 import { StatCard } from "@/components/StatCard";
 import { StatusChip } from "@/components/StatusChip";
@@ -18,6 +19,18 @@ const copy = {
     ctaDemo: "Cuba demo",
     ctaSetup: "Sediakan kedai",
     note: "Tanpa daftar. Anda dapat salinan peribadi dua kedai contoh selama 24 jam, dengan telefon contoh untuk cuba bot Telegram.",
+    videos: {
+      eyebrow: "Video",
+      heading: "Tengok KedaiAgent berjalan.",
+      sub: "Gambaran ringkas, kemudian langkah demi langkah dalam laman demo dan laman sebenar.",
+      pick: "Pilih video",
+      guide: "Panduan aliran kerja (PDF)",
+      list: [
+        { slug: "overview", label: "Gambaran" },
+        { slug: "demo-site", label: "Laman demo" },
+        { slug: "real-site", label: "Laman sebenar" },
+      ],
+    },
     tg: {
       eyebrow: "Bot Telegram",
       heading: "Kedai anda di Telegram, buka 24 jam.",
@@ -95,6 +108,18 @@ const copy = {
     ctaDemo: "Try demo",
     ctaSetup: "Set up your shop",
     note: "No sign-up. You get your own private copy of two sample shops for 24 hours, with a sample phone to try the Telegram bot.",
+    videos: {
+      eyebrow: "Video",
+      heading: "See KedaiAgent at work.",
+      sub: "A short overview, then step-by-step walkthroughs of the demo site and the real site.",
+      pick: "Choose a video",
+      guide: "Workflow guide (PDF)",
+      list: [
+        { slug: "overview", label: "Overview" },
+        { slug: "demo-site", label: "Demo site" },
+        { slug: "real-site", label: "Real site" },
+      ],
+    },
     tg: {
       eyebrow: "Telegram bot",
       heading: "Your shop on Telegram, open 24 hours.",
@@ -166,6 +191,8 @@ const copy = {
     footerNote: "KedaiAgent never sends a message without your tap. Always check your bank app to confirm payment.",
   },
 } as const satisfies Record<Lang, unknown>;
+
+const WORKFLOW_PDF = "https://drive.google.com/file/d/10y2VdavdWcx--k6g5-ILbBFuFN8bJoIf/view?usp=sharing";
 
 export default async function Home() {
   const lang = toLang((await cookies()).get(LANG_COOKIE)?.value);
@@ -271,6 +298,22 @@ export default async function Home() {
               </div>
             </article>
           </section>
+        </section>
+
+        {/* Videos: looping walkthroughs, plus the workflow guide PDF */}
+        <section id="videos" className="grid scroll-mt-6 gap-8">
+          <div className="flex flex-col items-start justify-between gap-5 md:flex-row md:items-end">
+            <div className="max-w-2xl">
+              <p className="text-sm font-semibold uppercase tracking-wide text-primary">{c.videos.eyebrow}</p>
+              <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">{c.videos.heading}</h2>
+              <p className="mt-4 text-lg text-muted">{c.videos.sub}</p>
+            </div>
+            <a href={WORKFLOW_PDF} target="_blank" rel="noopener noreferrer" className={`${buttonClass("secondary")} shrink-0`}>
+              {c.videos.guide}
+              <Icon name="arrow" className="size-4" />
+            </a>
+          </div>
+          <LandingVideos videos={c.videos.list} label={c.videos.pick} />
         </section>
 
         {/* Telegram bot: the main way orders come in, real screenshots from the live bot */}
