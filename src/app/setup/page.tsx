@@ -8,6 +8,7 @@ import { Card } from "@/components/Card";
 import { Field } from "@/components/Field";
 import { Icon } from "@/components/Icon";
 import { PageHeader } from "@/components/PageHeader";
+import { signOut } from "@/app/login/actions";
 import { formatApiError, type ApiErrorBody } from "@/lib/demo";
 import { shrinkPhoto } from "@/lib/photo";
 import {
@@ -68,6 +69,7 @@ const COPY = {
     removeItem: "Buang item",
     doneEdit: "Siap",
     backHome: "Laman utama",
+    otherAccount: "Log masuk akaun lain",
     photoBadType: "Sila pilih fail gambar (JPG, PNG atau WebP).",
     photoTooBig: "Gambar terlalu besar (had 5 MB). Cuba gambar yang lebih kecil.",
     photoReadFail: "Tidak dapat membaca fail gambar. Cuba pilih semula.",
@@ -122,6 +124,7 @@ const COPY = {
     removeItem: "Remove item",
     doneEdit: "Done",
     backHome: "Home",
+    otherAccount: "Sign in with another account",
     photoBadType: "Please choose an image file (JPG, PNG, or WebP).",
     photoTooBig: "Photo is too large (max 5 MB). Try a smaller photo.",
     photoReadFail: "Could not read that photo. Please try choosing it again.",
@@ -540,10 +543,16 @@ export default function SetupPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6 lg:px-8">
-      <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-semibold text-muted hover:text-text">
-        <Icon name="arrow" className="size-4 rotate-180" />
-        {c.backHome}
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted hover:text-text">
+          <Icon name="arrow" className="size-4 rotate-180" />
+          {c.backHome}
+        </Link>
+        {/* no tab bar here, so this is the way out of a demo or shop-less account */}
+        <form action={signOut}>
+          <button type="submit" className={`${buttonClass("quiet")} px-3 text-sm`}>{c.otherAccount}</button>
+        </form>
+      </div>
       <PageHeader
         title={c.title}
         subtitle={c.subtitle}
