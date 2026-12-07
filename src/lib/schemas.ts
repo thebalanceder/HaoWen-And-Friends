@@ -1,4 +1,4 @@
-// Shared contract for all builders. Changes only through B1 (AGENTS.md rule 3).
+// Shared contract for the whole app: message, order and AI-output schemas.
 import { z } from "zod";
 
 const id = z.string().min(1);

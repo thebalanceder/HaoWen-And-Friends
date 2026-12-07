@@ -284,7 +284,7 @@ const SAYS_NO = /^\s*(?:tidak|tak|no|n|jangan|tidak \/ no)[.!\s]*$/i;
 /** Cancel through the bot (Tee, run 7). "cancel" / the Cancel order button on the customer's latest live order:
  *  still Received -> "Cancel 2 × Karipap (RM16.00)? Yes / No", and Yes cancels it (stock and capacity freed, logged);
  *  already Preparing or Ready -> a cancel request in Needs a look that the seller accepts (Accept cancel) or answers.
- *  Fixed texts from the DB, no AI words (AGENTS.md rule 4 exception). Null: not a cancel message. */
+ *  Fixed texts from the DB, no AI words (nothing AI-written is sent without the seller). Null: not a cancel message. */
 async function botCancel(
   db: Db, shopId: string, customer: { id: string; bot_state: string | null }, text: string, sentAt: string | null,
   chatId: string, send: NonNullable<TelegramDeps["send"]>,
