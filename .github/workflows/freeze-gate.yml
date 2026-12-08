@@ -1,0 +1,21 @@
+name: freeze-gate
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+env:
+  FREEZE_AT: 2026-12-07T15:59:00Z
+
+jobs:
+  freeze-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the code-freeze deadline
+        run: bash scripts/freeze-gate.sh

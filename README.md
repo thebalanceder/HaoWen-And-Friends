@@ -477,6 +477,10 @@ The e2e makes real ILMU calls, so each run costs a little credit. CSV import is 
 - Field tests with more real sellers, starting with home kuih makers.
 - Weekly profit trends and best-seller insights.
 
+## Release
+
+Code freeze: **2026-12-07 23:59 (MYT)** — after that the `freeze-gate` check blocks merges into `main`; 8 Dec is submit-only.
+
 ## Built for ILMUcode: Jom Bina
 
 KedaiAgent was built for **ILMUcode: Jom Bina 2026** by **HaoWen & Friends**: a team of four builders working in parallel, with ILMU at the core of the product.
